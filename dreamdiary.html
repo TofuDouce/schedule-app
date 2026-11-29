@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3ead8">
+<meta name="robots" content="noindex,nofollow">
+<title>私人頁面</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f4d38'/%3E%3Cpath d='M32 12l6 14 14 6-14 6-6 14-6-14-14-6 14-6z' fill='%23e5c585'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<style>
+:root{--bg-abyss:#f3ead8;--bg-card:#faf5ea;--bg-card-elevated:#fffcf5;--bg-velvet:#ebe0ca;--vivid:#292524;--deep:#0f0d0c;--gold:#8c6222;--text:#231f1c;--muted:#574f47;--on:#faf5ea;--crimson:#992244}
+*{box-sizing:border-box}html{font-size:16px}
+body{margin:0;background:var(--bg-abyss);color:var(--text);font-family:"Huninn","PingFang TC","Noto Sans TC",sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+.login{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:24px 16px;overflow-y:auto;background-image:radial-gradient(circle at 50% 0,rgba(140,98,34,.18),transparent 38rem)}
+.login.hidden{display:none!important}
+.login-card{width:100%;max-width:400px;margin:auto;text-align:center;padding:34px 22px 26px;background:linear-gradient(180deg,var(--bg-card-elevated),var(--bg-abyss));border:1.5px solid var(--vivid);outline:1px dashed var(--gold);outline-offset:-6px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.14)}
+.login-mark{display:flex;justify-content:center;margin-bottom:14px}
+.sec-icon{width:46px;height:46px;transform:rotate(45deg);border:1px solid var(--gold);background:var(--vivid);color:var(--on);display:flex;align-items:center;justify-content:center;font-size:1.1rem;margin:6px}
+.sec-icon i{transform:rotate(-45deg)}
+.login h1{margin:0;font-size:1.7rem;letter-spacing:.14em;font-weight:700;color:var(--vivid)}
+.login-sub{color:var(--muted);font-size:.9rem;letter-spacing:.2em;margin-top:6px}
+.bead-chain-divider{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px auto;color:var(--gold);font-size:.7rem}
+.bead-chain-line{flex:1;max-width:120px;height:1px;background:var(--gold);opacity:.5}
+.login-msg{font-size:.92rem;color:var(--muted);line-height:1.8;margin:6px 0 16px}
+.login-err{color:var(--crimson);font-size:.82rem;margin-top:12px;line-height:1.6}
+.login pre{text-align:left;font-size:.68rem;line-height:1.5;background:var(--bg-velvet);border:1px solid rgba(41,37,36,.28);border-radius:8px;padding:10px;overflow-x:auto;white-space:pre;margin:10px 0}
+.btn{appearance:none;min-height:42px;padding:0 16px;border-radius:21px;border:1px solid rgba(41,37,36,.28);background:var(--bg-card-elevated);color:var(--deep);font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;letter-spacing:.05em;margin-top:8px}
+.btn.primary{background:linear-gradient(180deg,var(--vivid),var(--deep));color:var(--on);border-color:var(--deep)}
+.btn.block{width:100%}
+</style>
+</head>
+<body class="locked">
+<div class="login" id="loginView"><div class="frame login-card"><div class="login-mark"><span class="sec-icon big"><i class="fa-solid fa-feather-pointed"></i></span></div><h1>私人頁面</h1><div class="login-sub">私人頁面</div><div class="bead-chain-divider"><span class="bead-chain-line"></span><i class="fa-solid fa-diamond"></i><span class="bead-chain-line"></span></div><div id="loginBody"><p class="login-msg"><i class="fa-solid fa-rotate fa-spin"></i> 正在確認登入狀態…</p></div></div></div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+const SITE="dreamdiary",ROOT='planner_v2',OWNER_UID='CbBcZ01ymNQou4X6HMfNMtEgXRl2';
+const firebaseConfig={apiKey:"AIzaSyC4oq_W36ji4o6p7p2JxLS2FKc-gITFJ4I",authDomain:"monster-cafe-79d56.firebaseapp.com",projectId:"monster-cafe-79d56",storageBucket:"monster-cafe-79d56.firebasestorage.app",messagingSenderId:"327222778800",appId:"1:327222778800:web:a38e81d92c8def3621d475"};
+const fbApp=initializeApp(firebaseConfig);
+const auth=getAuth(fbApp);
+let db;try{db=initializeFirestore(fbApp,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){db=getFirestore(fbApp)}
+window.__shellOK=true;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let loaded=false,CUR=null,LOGOUT=new URLSearchParams(location.search).has('logout');
+function loginHTML(mode,info){
+ const G=`<button class="btn primary block" data-act="gsignin"><i class="fa-brands fa-google"></i> 使用 Google 帳號登入</button>`;
+ const OUT=`<button class="btn block" data-act="gsignout"><i class="fa-solid fa-right-from-bracket"></i> 登出，換一個帳號</button>`;
+ switch(mode){
+  case'check':return`<p class="login-msg"><i class="fa-solid fa-rotate fa-spin"></i> 正在確認登入狀態…</p>`;
+  case'loading':return`<p class="login-msg"><i class="fa-solid fa-rotate fa-spin"></i> 正在從雲端取回內容…</p>`;
+  case'signin':return`<p class="login-msg">這是私人頁面。<br>請用你的 Google 帳號登入，才能打開內容。</p>${G}<div class="login-err" id="loginErr"></div>`;
+  case'denied':return`<p class="login-msg">這個帳號（${esc(info&&(info.email||info.displayName)||'')}）沒有進入的權限。</p>${OUT}`;
+  case'noapp':return`<p class="login-msg">已登入，但雲端還沒有這個頁面的內容。<br>請先到「登入後載入轉換器」轉換並上傳。</p><button class="btn primary block" data-act="retry"><i class="fa-solid fa-rotate"></i> 重試</button>${OUT}`;
+  case'rules':return`<p class="login-msg">已登入，但資料庫不允許讀取。<br>請確認 Firestore 規則已包含 <b>planner_v2</b> 那一段，並已按「發布」。</p><button class="btn primary block" data-act="retry"><i class="fa-solid fa-rotate"></i> 重試</button>${OUT}`;
+  default:return`<p class="login-msg">打開時遇到問題：<br>${esc(info&&info.message||info||'')}</p><button class="btn primary block" data-act="retry"><i class="fa-solid fa-rotate"></i> 重試</button>${OUT}`}}
+function showLogin(mode,info){document.body.classList.add('locked');$('#loginView').classList.remove('hidden');$('#loginBody').innerHTML=loginHTML(mode,info)}
+function friendlyErr(e){const c=(e&&e.code)||'';
+ if(c.includes('popup-blocked'))return'彈出視窗被瀏覽器封鎖，請允許彈出視窗後再試。';
+ if(c.includes('popup-closed')||c.includes('cancelled'))return'登入視窗已關閉，請再點一次登入按鈕。';
+ if(c.includes('unauthorized-domain'))return'這個網址還沒加入 Firebase 的授權網域：請到 Authentication → 設定 → 授權網域，加入這個網站的網域。';
+ if(c.includes('network'))return'網路不穩，請確認連線後再試。';
+ return'登入失敗：'+((e&&e.message)||e)}
+async function enter(user){
+ CUR=user;showLogin('loading');
+ let m,qs;
+ try{m=await getDoc(doc(db,ROOT,'_site_'+SITE));if(!m.exists()){showLogin('noapp');return}
+  qs=await getDocs(collection(db,ROOT,'_site_'+SITE,'chunks'))}
+ catch(e){if(((e&&e.code)||'').includes('permission-denied'))showLogin('rules');else showLogin('error',e);return}
+ try{
+  const n=m.data().n|0;const arr=[];qs.forEach(d=>arr.push(d.data()));arr.sort((a,b)=>a.i-b.i);
+  if(!n||arr.length<n)throw new Error('內容不完整（'+arr.length+'/'+n+'），請回轉換器重新上傳');
+  const p=JSON.parse(arr.slice(0,n).map(x=>x.t).join(''));
+  if(!p||typeof p.html!=='string')throw new Error('內容格式不正確');
+  loaded=true;
+  document.open();document.write(p.html);document.close();
+ }catch(e){showLogin('error',e)}}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('#loginView [data-act]');if(!el||loaded)return;
+ const k=el.dataset.act;e.preventDefault();
+ if(k==='gsignin')signInWithPopup(auth,new GoogleAuthProvider()).catch(err=>{const x=$('#loginErr');if(x)x.textContent=friendlyErr(err)});
+ else if(k==='gsignout')signOut(auth);
+ else if(k==='retry'){if(CUR)enter(CUR);else showLogin('signin')}});
+showLogin('check');
+onAuthStateChanged(auth,user=>{
+ if(loaded){if(!user)location.reload();return}
+ if(user&&LOGOUT){LOGOUT=false;history.replaceState(null,'',location.pathname);signOut(auth);return}
+ if(!user){CUR=null;showLogin('signin');return}
+ if(user.uid!==OWNER_UID){CUR=user;showLogin('denied',user);return}
+ enter(user)});
+
+</script>
+</body>
+</html>
