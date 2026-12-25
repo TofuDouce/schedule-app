@@ -693,12 +693,9 @@ button,.hotspot{touch-action:manipulation;}
   </div>
   <div class="setting-title">🎨 佈景主題（與 Portal 同步）</div>
   <div class="theme-swatches" id="themeTogs"></div>
-  <div class="setting-title" style="margin-top:18px">✏️ 小卡內容（新增／修改）</div>
-  <button class="btn-prim" id="editToggleBtn" type="button">🔓 解鎖編輯</button>
   <div class="sync-line" id="syncState">連線中…</div>
 </div>
 
-<input type="file" id="importFile" accept="application/json,.json" hidden>
 <div class="modal-overlay" id="modalOverlay"></div>
 <div class="modal-panel" id="modalPanel" role="dialog" aria-modal="true">
   <div class="mp-hdr"><h3 id="mpTitle"></h3><button class="mp-x" id="mpClose" type="button">✕</button></div>
@@ -733,7 +730,6 @@ button,.hotspot{touch-action:manipulation;}
 })();
 </script>
 <script>
-const EDIT_PASSWORD = "";   // 無密碼版：不需要密碼
 const firebaseConfig = {
   apiKey: "AIzaSyA1NO0KBV2oFQ8ebrdGdTACqw1OgLSUJoI",
   authDomain: "zhongzheng-clinic.firebaseapp.com",
@@ -933,7 +929,7 @@ async function initStore() {
     const ref = fsm.doc(db, "icd", "main");
     Store = {
       mode: "fire",
-      save: secs => fsm.setDoc(ref, { v: 1, sections: secs, updated: Date.now() })
+      save: () => Promise.resolve()   // 唯讀版不寫入雲端
     };
     fsm.onSnapshot(ref, snap => {
       if (snap.exists() && Array.isArray(snap.data().sections) && snap.data().sections.length) {
@@ -952,55 +948,6 @@ async function initStore() {
 }
 
 /* ───────── 解鎖／編輯模式 ───────── */
-function setEditMode(on) {
-  editMode = on;
-  $("#editToggleBtn").textContent = on ? "🔒 結束編輯" : "🔓 解鎖編輯";
-  render();
-}
-function toggleEdit() {
-  if (editMode) return setEditMode(false);
-  return setEditMode(true);   // 無密碼版：直接進入編輯模式
-  openModal("🔓 輸入編輯密碼", `
-    <div class="fld"><label>密碼（同中正診所行事曆）</label><input class="inp" id="pwIn" type="password" inputmode="numeric" autocomplete="off"></div>
-    <label class="hintx"><input type="checkbox" id="pwRemember"> 這台裝置記住（不用每次輸入）</label>
-    <div class="hintx" id="pwMsg"></div>`,
-    [{ t: "取消", fn: closeModal }, { t: "解鎖", pri: true, fn: tryUnlock }]);
-  $("#pwIn").addEventListener("keydown", e => { if (e.key === "Enter") tryUnlock(); });
-  setTimeout(() => $("#pwIn").focus(), 80);
-}
-function tryUnlock() {
-  if ($("#pwIn").value === EDIT_PASSWORD) {
-    (($("#pwRemember").checked) ? localStorage : sessionStorage).setItem("icd_edit", "1");
-    closeModal(); settingsPanel.classList.remove("show"); setEditMode(true);
-  } else { $("#pwMsg").textContent = "❌ 密碼不對，再試一次。"; $("#pwIn").value = ""; $("#pwIn").focus(); }
-}
-$("#editToggleBtn").onclick = e => { e.stopPropagation(); toggleEdit(); };
-
-function barAction(a) {
-  if (a === "addsec") openSectionEditor(null);
-  else if (a === "exit") { try { sessionStorage.removeItem("icd_edit"); localStorage.removeItem("icd_edit"); } catch(e){} setEditMode(false); }
-  else if (a === "export") {
-    const blob = new Blob([JSON.stringify(sections, null, 1)], { type: "application/json" });
-    const a2 = document.createElement("a"); a2.href = URL.createObjectURL(blob);
-    a2.download = "門診病代_備份_" + new Date().toISOString().slice(0, 10) + ".json"; a2.click();
-  }
-  else if (a === "import") $("#importFile").click();
-  else if (a === "push") { persist(); }
-  else if (a === "reset") { askConfirm("確定把所有分類與小卡還原成預設內容？（你自己新增／修改的會被覆蓋）").then(ok => { if (ok) { sections = fixSections(clone(DEFAULT_SECTIONS)); persist(); } }); }
-}
-$("#importFile").onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => {
-    try {
-      const d = JSON.parse(r.result);
-      if (!Array.isArray(d) || !d.every(s => s && s.title && Array.isArray(s.cards))) throw new Error("格式不對");
-      askConfirm("用這份備份覆蓋目前所有內容？").then(ok => { if (ok) { sections = fixSections(d.map(s => ({ ...s, id: s.id || uid() }))); persist(); } });
-    } catch (err) { showAlert("匯入失敗：" + err.message); }
-  };
-  r.readAsText(f); e.target.value = "";
-};
-
 /* ───────── 資料操作 ───────── */
 function moveSection(id, d) {
   const i = sections.findIndex(s => s.id === id), j = i + d;
