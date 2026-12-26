@@ -11,7 +11,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════
-   中正診所 ICD-10 速查（門診病代速查 v8 完整版）— 與「中正診所 Portal」同一套風格
+   中正診所 ICD-10 速查（門診病代速查 v9 唯讀版）— 與「中正診所 Portal」同一套風格
    暖紙 × 粗墨線框 × 硬陰影 × 資料夾分頁標籤 × 斜紋繃帶條
    主題／字型／卡片樣式／背景材質 皆與 Portal 共用設定
    （localStorage：cz_theme_v7、cz_cfg_v7，需同一網域才會同步）
@@ -578,6 +578,22 @@ button,.hotspot{touch-action:manipulation;}
   .at-row{gap:9px;padding:10px 11px;}
   .at-row-copy{display:none;}
 }
+
+/* 頂端固定列精簡：分頁一行高，快速跳轉預設收起 */
+.sticky-wrap{padding-top:7px !important;padding-bottom:8px !important;}
+.tabbar{margin-bottom:0;flex-wrap:nowrap;}
+.tabbar button{flex:1 1 0;min-width:0;min-height:42px;padding:6px 10px;font-size:17px;letter-spacing:.04em;white-space:nowrap;}
+.tabbar button .tab-sub{display:none;}
+.tabbar #qnToggle{flex:0 0 auto;background:var(--warnBg);color:#2b2a1c;}
+body[data-tab="atlas"] #qnToggle{display:none;}
+.quicknav{display:none;}
+.sticky-wrap.qn-open .quicknav{display:flex;flex-wrap:wrap;overflow-x:hidden;overflow-y:auto;max-height:42vh;margin-top:10px;padding:2px 4px 6px 2px;}
+body[data-tab="atlas"] .sticky-wrap .quicknav{display:none;}
+@media (max-width:700px){
+  .tabbar button{font-size:14px;padding:6px 3px;letter-spacing:0;}
+  .tabbar #qnToggle{padding:6px 10px;}
+  .qn-text{display:none;}
+}
 </style>
 </head>
 <body>
@@ -587,7 +603,7 @@ button,.hotspot{touch-action:manipulation;}
     <div class="logo-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 3h8v9h9v8h-9v9h-8v-9H3v-8h9z" fill="#fffdf4" stroke="#25382f" stroke-width="2.4" stroke-linejoin="round"/></svg></div>
     <div>
       <div class="logo-name">中正診所 ICD-10 速查</div>
-      <div class="logo-sub">門診病代速查 v8 完整版</div>
+      <div class="logo-sub">門診病代速查 v9 唯讀版</div>
     </div>
   </div>
   <div class="hint-note">👍 點擊卡片即可快速複製病代</div>
@@ -602,6 +618,7 @@ button,.hotspot{touch-action:manipulation;}
   <div class="tabbar" role="group" aria-label="病代查詢分頁">
     <button type="button" id="tabBtnCommon" class="on" aria-pressed="true">⭐ 中正常用病代<span class="tab-sub">診所小卡 · 人體圖點選</span></button>
     <button type="button" id="tabBtnAtlas" aria-pressed="false">🩹 完整外傷圖鑑<span class="tab-sub">26 種外傷 · 33,513 筆代碼</span></button>
+    <button type="button" id="qnToggle" aria-expanded="false" title="快速跳轉">⚡<span class="qn-text"> 快速跳轉</span> <span class="qn-arrow">▼</span></button>
   </div>
   <div class="quicknav" id="quickNav"></div>
 </div>
@@ -6042,6 +6059,16 @@ function setTab(tab){
   if (document.body.dataset.tab === "atlas") atLoadData();
 })();
 
+</script>
+<script>
+/* 快速跳轉：按 ⚡ 展開，選好分類或點其他地方就自動收起 */
+(function(){
+  var wrap = document.querySelector(".sticky-wrap"), btn = document.getElementById("qnToggle");
+  function set(open){ wrap.classList.toggle("qn-open", open); btn.setAttribute("aria-expanded", String(open)); btn.querySelector(".qn-arrow").textContent = open ? "▲" : "▼"; }
+  btn.addEventListener("click", function(){ set(!wrap.classList.contains("qn-open")); });
+  document.addEventListener("click", function(e){ if (e.target.closest(".quicknav-btn") || !wrap.contains(e.target)) set(false); });
+  window.addEventListener("keydown", function(e){ if (e.key === "Escape") set(false); });
+})();
 </script>
 </body>
 </html>
