@@ -5653,7 +5653,10 @@ Q.prototype.levelMul=function(){
   var base=1+(this.level-1)*0.46;
   var progress=h.endless?0:u(this.playerZ/Math.max(1,this.levelLength),0,1);
   var tier=_chTier(this);
-  return base*diffOf().hp*(1+progress*0.3)*Math.pow(1.25,tier)*Math.pow(1.12,Math.max(0,tier-4))*
+  /* 血量成長後段趨緩：攻擊有上限，敵人血量不能無上限指數；
+     後期改由密度與漏怪扣人結束無盡，不是打不死的大塊頭 */
+  var hpTier=tier<=6?tier:6+(tier-6)*0.55;
+  return base*diffOf().hp*(1+progress*0.3)*Math.pow(1.25,hpTier)*
     (0.68+0.32*u((this._chTime||0)/35,0,1))*
     (h.endless?1+this.playerZ/6000:1);
 };
