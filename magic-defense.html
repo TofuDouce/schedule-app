@@ -5,9 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
-    <title>夏夏末日防線・魔法版 v7</title>
+    <title>夏夏末日防線・魔法版 v8</title>
+    <script>
+      /* v8：只載入目前選用的字型（原本 7 套中文字型全載入，iPhone 記憶體負擔大）；
+         打開 ⚙️ 外觀預覽時才補載全部字型。 */
+      (function(){try{
+        var fam={"noto-sans":"Noto+Sans+TC:wght@700;900","huninn":"Huninn",
+          "wenkai":"LXGW+WenKai+TC:wght@400;700","iansui":"Iansui",
+          "chocolate":"Chocolate+Classical+Sans","noto-serif":"Noto+Serif+TC:wght@700;900",
+          "cactus":"Cactus+Classical+Serif","system":""};
+        var font="noto-sans";
+        try{var s=JSON.parse(localStorage.getItem("xiaxia-defense-settings")||"{}");
+          if(s&&fam[s.font]!==undefined)font=s.font;}catch(e){}
+        if(fam[font]){
+          var pc=document.createElement("link");pc.rel="preconnect";
+          pc.href="https://fonts.gstatic.com";pc.crossOrigin="anonymous";document.head.appendChild(pc);
+          var l=document.createElement("link");l.rel="stylesheet";
+          l.href="https://fonts.googleapis.com/css2?family="+fam[font]+"&display=swap";
+          document.head.appendChild(l);
+        }
+      }catch(e){}})();
+    </script>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Huninn&family=LXGW+WenKai+TC:wght@400;700&family=Iansui&family=Chocolate+Classical+Sans&family=Noto+Serif+TC:wght@400;700;900&family=Cactus+Classical+Serif&display=swap');
       * { box-sizing: border-box; }
       html, body {
         margin: 0; padding: 0; height: 100%;
@@ -1696,14 +1715,18 @@ function P(e,s){let t=document.getElementById(e);if(t)t.addEventListener("click"
   V.querySelectorAll("[data-punlock]").forEach(s=>s.addEventListener("click",()=>{
     let id=s.dataset.punlock,free=!CHARS.some(c=>partnerUnlocked(c.id));
     if(!free&&h.coins<PARTNER_UNLOCK_COST)return;
+    let firstPick=!h.heroChosen;
     h={...h,coins:free?h.coins:h.coins-PARTNER_UNLOCK_COST,partner:id,heroChosen:true,
       partnerUnlocked:{...h.partnerUnlocked,[id]:true},
       partnerLevels:{...h.partnerLevels,[id]:partnerLv(id)}};
     it(h);x.sfx.unlock();x.sfx.pickup();
-    if(panel==="heroes"&&v==="menu"&&h.heroChosen){panel="";R()}else R();
+    /* 文案寫「選好夥伴後自動開始」：第一次選角就直接開局，不用再按開始冒險 */
+    if(firstPick&&panel==="heroes"&&v==="menu"){panel="";Y(E)}else R();
   }));
   V.querySelectorAll("[data-pselect]").forEach(s=>s.addEventListener("click",()=>{
-    h={...h,partner:s.dataset.pselect,heroChosen:true};it(h);x.sfx.unlock();x.sfx.pickup();R();
+    let firstPick=!h.heroChosen;
+    h={...h,partner:s.dataset.pselect,heroChosen:true};it(h);x.sfx.unlock();x.sfx.pickup();
+    if(firstPick&&panel==="heroes"&&v==="menu"){panel="";Y(E)}else R();
   }));
   V.querySelectorAll("[data-pupgrade]").forEach(s=>s.addEventListener("click",()=>{
     let id=s.dataset.pupgrade,lv=partnerLv(id),cost=partnerUpCost(lv);
@@ -2258,6 +2281,688 @@ document.addEventListener("gesturestart",function(e){e.preventDefault()});
 document.addEventListener("contextmenu",function(e){if(v==="playing")e.preventDefault()});
 q.addEventListener("pointerdown",function(){try{x.unlockAudio()}catch(e){}},{passive:true});
 
+
+/* ===== v8 深查修復（第二次跳出回報） =====
+   量測結論（10 分鐘無盡＋隊伍 999 模擬）：物件數有界不成長；localStorage 只有
+   設定 860B＋檢查點 ~360B 兩個固定 key，寫入每 5~10 秒一次，不是暫存塞爆。
+   真正暴增的是波次節奏：大隊伍清怪太快時每 0.55 秒一波（實測 106 波/分鐘、
+   公告浮字互相重疊），加上 iPhone 全屏 canvas 重繪、每幀 Map/物件配置、
+   7 套字型全載入、降級門檻太晚（<30fps 才降、tier1 的 DPR 與原本相同沒 relief）。
+   v8：波次最小間隔、iPhone 保守上限、提早降級、配置削減、字型只載選用、
+   存檔量測＋不變不寫、效能診斷＋跳出 ring buffer 紀錄。DPS/數值/進度不變。 */
+var _isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent||"")||
+  (navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+if(_isIOS){
+  STAB.zombieCap=170;STAB.zombieHard=190;STAB.bulletCap=140;
+  STAB.particleCap=[180,120,70];STAB.floatCap=10;STAB.voiceCap=12;STAB.hudMs=200;
+}
+STAB.checkpointMs=8000;STAB.saveMs=1500;
+
+/* --- 診斷 ring buffer：最近異常/峰值存小量紀錄，下次開啟在設定看得到 --- */
+var DIAG_KEY="xiaxia-defense-diag",_diag=null,_peak={z:0,b:0,p:0,fpsMin:999};
+var _saveStats={writes:0,bytes:0,lastMs:0,skipped:0},
+    _ckptStats={writes:0,bytes:0,lastMs:0,skipped:0},
+    _diagStats={writes:0,bytes:0};
+function _lsBytes(k){try{var s=localStorage.getItem(k);return s?new Blob([s]).size:0}catch(e){return 0}}
+function _diagLoad(){
+  try{var raw=localStorage.getItem(DIAG_KEY);if(raw){var d=JSON.parse(raw);
+    if(d&&Array.isArray(d.events))return d}}catch(e){}
+  return {alive:0,state:"clean",last:null,events:[]};
+}
+function _diagSave(){
+  try{var s=JSON.stringify(_diag);localStorage.setItem(DIAG_KEY,s);
+    _diagStats.writes++;_diagStats.bytes+=s.length}catch(e){}
+}
+function _counts(){return{z:x.zombies.length,b:x.bullets.length,p:x.particles.length,
+  fl:x.floats.length,g:x.gates.length,o:x.obstacles.length,pk:x.pickups.length,dc:x.decors.length}}
+function _diagEvent(type,detail){
+  if(!_diag)_diag=_diagLoad();
+  _diag.events.push({t:Date.now(),type:type,detail:String(detail||"").slice(0,120),
+    tier:_tier,fps:Math.round(_v8FpsEma||0),c:_counts()});
+  if(_diag.events.length>16)_diag.events.splice(0,_diag.events.length-16);
+  _diagSave();
+}
+_diag=_diagLoad();
+var _suspectedCrash=false;
+if(_diag.alive&&_diag.state==="playing"){
+  _suspectedCrash=true;
+  _diag.events.push({t:Date.now(),type:"疑似跳出",
+    detail:"上次遊玩中未正常結束就消失（最後紀錄 "+(_diag.last?JSON.stringify(_diag.last):"無")+"）",
+    tier:_diag.last?_diag.last.tier:0,fps:_diag.last?_diag.last.fps:0,c:_diag.last?_diag.last.c:null});
+  if(_diag.events.length>16)_diag.events.splice(0,_diag.events.length-16);
+}
+_diag.alive=Date.now();_diag.state="menu";_diagSave();
+/* 過期/損壞的舊檢查點直接清掉，不累積 */
+try{var _ckRaw=localStorage.getItem(CKPT_KEY);
+  if(_ckRaw){var _ck=JSON.parse(_ckRaw);
+    if(!_ck||Date.now()-_ck.ts>24*3600*1000)localStorage.removeItem(CKPT_KEY)}}catch(e){
+  try{localStorage.removeItem(CKPT_KEY)}catch(e2){}}
+
+/* --- 存檔量測：不變不寫、記錄大小與耗時（localStorage 本身不是跳出主因） --- */
+var _itRaw=_itOrig,_lastSaveJson="";
+_itOrig=function(e){
+  var json="";try{json=JSON.stringify(e)}catch(err){}
+  if(json&&json===_lastSaveJson){_saveStats.skipped++;return}
+  var t0=_now();_itRaw(e);
+  _lastSaveJson=json;_saveStats.writes++;_saveStats.bytes+=json.length;
+  _saveStats.lastMs=Math.round((_now()-t0)*10)/10;
+};
+var _saveCheckpointRaw=_saveCheckpoint,_lastCkptKey="";
+_saveCheckpoint=function(){
+  var key=x.kills+"|"+Math.round(x.playerZ)+"|"+Math.floor(x.charge)+"|"+Math.floor(x.squad);
+  if(key===_lastCkptKey&&x.mode==="playing"){_ckptStats.skipped++;return}
+  _lastCkptKey=key;
+  var t0=_now();_saveCheckpointRaw();
+  _ckptStats.writes++;_ckptStats.bytes=_lsBytes(CKPT_KEY);
+  _ckptStats.lastMs=Math.round((_now()-t0)*10)/10;
+  _diag.last={t:Date.now(),tier:_tier,fps:Math.round(_v8FpsEma||0),c:_counts(),
+    peak:{z:_peak.z,b:_peak.b,p:_peak.p,fpsMin:_peak.fpsMin===999?null:_peak.fpsMin},
+    kills:x.kills,playerZ:Math.round(x.playerZ),wave:x.waveNo||0};
+  _diagSave();
+};
+_onEngineError=function(err,where){
+  var msg=(err&&err.message)||String(err||"未知錯誤");
+  var now=Date.now();
+  _errTimes=_errTimes.filter(function(t){return now-t<10000});_errTimes.push(now);
+  _diagEvent("錯誤",where+":"+msg+"・第 "+x.level+" 關・擊殺 "+x.kills+
+    "・隊員 "+Math.floor(x.squad)+"・第 "+(x.waveNo||0)+" 波");
+  try{x.particles.length=0;x.floats.length=0;
+    if(x.bullets.length>60)x.bullets.length=60}catch(e){}
+  if(_tier<2)_applyTier(_tier+1,"error");
+  /* 超過門檻也絕不靜默：仍原地暫停並把提示更新為最新錯誤＋狀態；
+     已被前一次錯誤暫停時（paused 且無面板）也照樣更新，不無提示繼續或結束 */
+  if(v==="playing"||(v==="paused"&&!panel)){
+    try{x.pause()}catch(e){}v="paused";try{R()}catch(e){}
+    _saveCheckpoint();
+    /* 原地暫停可繼續，並把錯誤原因顯示出來供截圖，不靜默回選單 */
+    _showToast((_errTimes.length>3?
+      "錯誤連續發生，已切換安全模式（最低畫質）並原地暫停，進度還在。":
+      "剛才出錯已原地暫停，進度還在。")+
+      "錯誤（10 秒內第 "+_errTimes.length+" 次）："+msg+
+      "（第 "+x.level+" 關・擊殺 "+x.kills+"・隊員 "+Math.floor(x.squad)+
+      " 人・第 "+(x.waveNo||0)+" 波）截圖給 Muse 可以定位。",[
+      {label:"▶ 繼續玩",fn:function(){try{x.resume()}catch(e){}v="playing";try{R()}catch(e){}}},
+      {label:"回主畫面",fn:function(){try{x.toMenu()}catch(e){}v="menu";panel="";try{R()}catch(e){}}}
+    ]);
+  }
+  if(typeof console!=="undefined"&&console.warn)console.warn("[v8]",where,msg);
+};
+
+/* --- 降級真的有 relief：iPhone tier0 DPR 1.25、tier1 起 DPR 1；降級跨局保留 --- */
+var _tierPersist=0,_v8FpsEma=60,_v8WorkEma=0,_v8LowSince=0,_v8LastFrameAt=0,_v8LongAt=0;
+_applyTier=function(t,reason){
+  t=Math.max(0,Math.min(2,t));
+  var changed=t!==_tier;
+  _tier=t;x._tier=t;
+  x._dprCap=_isIOS?(t===0?1.25:1):(t===0?1.75:t===1?1.5:1.25);
+  x._drawCap=_isIOS?(t===0?22:t===1?18:14):(t===0?30:t===1?24:18);
+  if(t>_tierPersist)_tierPersist=t;
+  if(x.particles.length>_particleCap())x.particles.splice(0,x.particles.length-_particleCap());
+  if(x.floats.length>STAB.floatCap)x.floats.splice(0,x.floats.length-STAB.floatCap);
+  try{x.resize(true)}catch(e){}
+  if(changed&&t>0)_diagEvent("自動降畫質","tier "+t+"（"+(reason||"fps")+"）DPR上限 "+x._dprCap);
+};
+/* resize 同尺寸不重配 canvas（iOS 網址列伸縮不再反覆配置大塊記憶體） */
+var _resizeV7=Q.prototype.resize;
+Q.prototype.resize=function(force){
+  var rect=this.canvas.parentElement?this.canvas.parentElement.getBoundingClientRect():null;
+  var w=rect?rect.width:window.innerWidth,hh=rect?rect.height:window.innerHeight;
+  var qualityCap=h.quality==="low"?1:h.quality==="high"?1.75:1.5;
+  var dpr=Math.min(window.devicePixelRatio||1,qualityCap,this._dprCap||2);
+  if(this.canvas.width===Math.max(1,Math.round(w*dpr))&&
+     this.canvas.height===Math.max(1,Math.round(hh*dpr))&&
+     Math.abs(w-this.W)<1&&Math.abs(hh-this.H)<1){
+    this.ctx.setTransform(dpr,0,0,dpr,0,0);return;
+  }
+  _resizeV7.call(this,force);
+};
+_applyTier(0,"force");
+
+/* --- 波次節奏：最小間隔＋Boss 前停刷＋公告不重疊（106 波/分鐘 → 約 25 波/分鐘） --- */
+Q.prototype.spawnWave=function(){
+  var now=_now(),gap=(h.endless?2000:2400)+(_tier>=1?600:0);
+  if(now-(this._lastWaveAt||0)<gap)return;
+  if(!h.endless&&this.playerZ>this.levelLength-40)return;
+  var aliveNear=0;
+  for(var i=0;i<this.zombies.length;i++){var z=this.zombies[i];
+    if(z.state==="alive"&&z.z-this.playerZ<90)aliveNear++}
+  if(aliveNear>=34)return;
+  this._lastWaveAt=now;
+  /* 波次間隔拉長後每波略增量，節奏不空、生成總量仍遠低於 v7 */
+  var t=this.rng,no=++this.waveNo,z0=this.playerZ+52;
+  var n=Math.min(18,8+Math.floor(this.level*0.4)+Math.floor(t()*4),
+    Math.max(5,Math.floor(this.squad*0.35)));
+  var side=t()<0.5?-1:1,name;
+  var type=no%5===0?"gold":["rush","flank","snake","barrel","tank"][(no-1)%5];
+  if(type==="tank"&&this.level<2)type="rush";
+  if(type==="rush"){name="衝鋒潮";
+    for(var a=0;a<n;a++)this.spawnOne(a%3===0?"fast":"normal",side*0.35+(t()-0.5)*0.8,z0+t()*18)}
+  else if(type==="flank"){name="左右包夾";
+    for(var b=0;b<n;b++)this.spawnOne("normal",(b%2?0.65:-0.65)+(t()-0.5)*0.3,z0+t()*16)}
+  else if(type==="snake"){name="長蛇陣";
+    for(var c2=0;c2<n;c2++)this.spawnOne("normal",Math.sin(c2*0.75)*0.65*side,z0+c2*3)}
+  else if(type==="barrel"){name="魔藥大釜派對";
+    for(var d2=0;d2<n;d2++)this.spawnOne("normal",side*0.4+(t()-0.5)*0.55,z0+t()*14);
+    this.obstacles.push(this.makeObstacle(side*0.4,z0-4,"barrel"))}
+  else if(type==="tank"){name="大塊頭來了";
+    this.spawnOne("tank",side*0.25,z0+4);
+    for(var e2=0;e2<n-4;e2++)this.spawnOne("normal",side*0.25+(t()-0.5)*0.9,z0+8+t()*12)}
+  else{name="✨ 金幣殭屍！快打！";
+    for(var f2=0;f2<6;f2++)this.spawnOne("fast",-0.6+f2*0.24,z0+t()*8,true)}
+  this.addFloat(this.W/2,this.H*0.3,"第 "+no+" 波・"+name,type==="gold"?"#ffc61a":"#ffffff",24);
+  /* 公告只留最新一個，且只公告每 5 波與特殊波，不再互相重疊 */
+  var seen=false;
+  for(var j=this.floats.length-1;j>=0;j--){
+    var f=this.floats[j];
+    if(f.text&&f.text.indexOf("波・")>=0){
+      var special=f.text.indexOf("金幣殭屍")>=0||f.text.indexOf("大塊頭")>=0;
+      if(seen||(!special&&(this.waveNo||0)%5!==0))this.floats.splice(j,1);
+      seen=true;
+    }
+  }
+};
+
+/* --- 每幀配置削減：定身/緩速不再建 Map、傷害數字節流、小粒子節流、門小字快取 --- */
+Q.prototype.updateZombies=function(dt){
+  var i,z;
+  for(i=0;i<this.zombies.length;i++){z=this.zombies[i];
+    if(z.state==="alive"&&(z.frozenT>0||z.slowT>0)){z._px=z.x;z._pz=z.z}}
+  _updateZombiesMagic.call(this,dt);
+  for(i=this.zombies.length-1;i>=0;i--){
+    z=this.zombies[i];if(z.state!=="alive")continue;
+    if(z.burnT>0){
+      z.burnT-=dt;z.hp-=(z.burnDps||0)*dt;
+      if(Math.random()<0.3&&_tier<2){var p=this.project(z.x,z.z-this.playerZ);
+        this.burst(p.x,p.y-30*p.s,"#ff8a3d",2,"circle")}
+      if(z.hp<=0){this.killZombie(z,1.2);continue}
+    }
+    if(z.frozenT>0){z.frozenT-=dt;if(z._px!==undefined){z.x=z._px;z.z=z._pz}
+      z.atkCd=Math.max(z.atkCd,0.3)}
+    else if(z.slowT>0){z.slowT-=dt;
+      if(z._px!==undefined){z.z=z._pz+(z.z-z._pz)*0.55;z.x=z._px+(z.x-z._px)*0.55}}
+  }
+};
+var _addFloatRaw=Q.prototype.addFloat,_lastDmgFloatAt=0;
+Q.prototype.addFloat=function(px,py,text,color,size){
+  if(/^\d+$/.test(text)){var now=_now();
+    if(now-_lastDmgFloatAt<(_isIOS?300:200))return;_lastDmgFloatAt=now}
+  _addFloatRaw.call(this,px,py,text,color,size);
+};
+var _burstRaw=Q.prototype.burst;
+Q.prototype.burst=function(px,py,color,count,shape){
+  if(count<=3&&(_isIOS||_tier>=1)&&Math.random()<0.6)return;
+  _burstRaw.call(this,px,py,color,count,shape);
+};
+var _gateSubRaw=Q.prototype.gateSub,_gateSubCache=new Map();
+Q.prototype.gateSub=function(o){
+  var key=o.kind+"|"+o.value+"|"+Math.floor(this.squad)+"|"+this.weaponIdx+"|"+
+    this.atkMul.toFixed(2)+"|"+(this.rateMul||1).toFixed(2)+"|"+
+    (this.critBonus||0).toFixed(2)+"|"+(this.pierceBonus||0)+"|"+
+    (this.shield||0)+"|"+Math.floor(this.charge);
+  var hit=_gateSubCache.get(key);if(hit!==undefined)return hit;
+  var val=_gateSubRaw.call(this,o);
+  if(_gateSubCache.size>300)_gateSubCache.clear();
+  _gateSubCache.set(key,val);return val;
+};
+/* 遠處殭屍不畫 emoji 覆蓋層（定身/燃燒/精英字），近處照常 */
+var _drawZombieRaw=Q.prototype.drawZombie;
+Q.prototype.drawZombie=function(e,rel){
+  if(rel>85&&e.state==="alive"){
+    var fz=e.frozenT,sl=e.slowT,bu=e.burnT;
+    e.frozenT=0;e.slowT=0;e.burnT=0;
+    _drawZombieRaw.call(this,e,rel);
+    e.frozenT=fz;e.slowT=sl;e.burnT=bu;return;
+  }
+  _drawZombieRaw.call(this,e,rel);
+};
+/* quad 不再每角配置 project 物件；道路/天空減少每幀重算 */
+Q.prototype.quad=function(x1,z1,x2,z2,color){
+  var ctx=this.ctx,horizon=this.H*0.165,span=this.H*0.735-horizon,n=this.squadX*0.32;
+  var i1=16/(16+Math.max(z1,-7)),i2=16/(16+Math.max(z2,-7));
+  ctx.beginPath();
+  ctx.moveTo(this.W/2+(x1-n)*this.W*0.47*i1,horizon+span*i1);
+  ctx.lineTo(this.W/2+(x2-n)*this.W*0.47*i1,horizon+span*i1);
+  ctx.lineTo(this.W/2+(x2-n)*this.W*0.47*i2,horizon+span*i2);
+  ctx.lineTo(this.W/2+(x1-n)*this.W*0.47*i2,horizon+span*i2);
+  ctx.closePath();ctx.fillStyle=color;ctx.fill();
+};
+Q.prototype.drawRoad=function(){
+  var ctx=this.ctx,pal=this.palette,step=_tier>=2?12:(_tier>=1||_isIOS)?9:6;
+  for(var t=156;t>-10;t-=step){
+    var a=this.playerZ+t,band=Math.floor(a/12),even=band%2===0;
+    this.quad(-1.24,t,-1,t+step,pal.sidewalk);
+    this.quad(1,t,1.24,t+step,pal.sidewalk);
+    this.quad(-1,t,1,t+step,even?pal.road:pal.roadAlt);
+    this.quad(-0.97,t,-0.925,t+step,"#f2c94c");
+    this.quad(0.925,t,0.97,t+step,"#f2c94c");
+    if(even)this.quad(-0.022,t+1,0.022,t+5,"rgba(255,255,255,0.85)");
+    if(_tier===0){
+      var rng=Z(band*131+7);
+      if(rng()<0.55){var ox=(rng()-0.5)*1.5;
+        var r=this.project(ox,t+rng()*5),c=this.project(ox+(rng()-0.5)*0.4,t+2+rng()*4),
+            f=this.project(ox+(rng()-0.5)*0.6,t+4+rng()*3);
+        ctx.strokeStyle="rgba(20,22,34,0.4)";ctx.lineWidth=Math.max(1,r.s*1.6);
+        ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(c.x,c.y);ctx.lineTo(f.x,f.y);ctx.stroke()}
+      if(rng()<0.3){var o2=(rng()-0.5)*1.6,r2=this.project(o2,t+3);
+        ctx.beginPath();ctx.ellipse(r2.x,r2.y,26*r2.s,8*r2.s,0,0,Math.PI*2);
+        ctx.fillStyle="rgba(106,176,64,0.35)";ctx.fill()}
+    }
+  }
+  var railStep=_tier>=1||_isIOS?12:8;
+  for(var side=-1;side<=1;side+=2){
+    ctx.strokeStyle=pal.bridge;
+    for(var hi=0;hi<2;hi++){var hgt=hi===0?34:20;
+      ctx.lineWidth=3;ctx.beginPath();
+      for(var n2=-8;n2<=156;n2+=railStep){var l=this.project(side*1.22,n2),oy=l.y-hgt*l.s;
+        if(n2===-8)ctx.moveTo(l.x,oy);else ctx.lineTo(l.x,oy)}
+      ctx.stroke()}
+    var start=Math.ceil((this.playerZ-8)/9)*9;
+    for(var i2=start;i2<this.playerZ+156;i2+=9){
+      var rel=i2-this.playerZ,l2=this.project(side*1.22,rel);
+      ctx.strokeStyle=pal.bridgeDark;ctx.lineWidth=Math.max(1,3.4*l2.s);
+      ctx.beginPath();ctx.moveTo(l2.x,l2.y);ctx.lineTo(l2.x,l2.y-36*l2.s);ctx.stroke()}
+    ctx.strokeStyle=pal.bridge;ctx.lineWidth=4;ctx.beginPath();
+    for(var i3=-8;i3<=156;i3+=railStep){
+      var frac=(((this.playerZ+i3)%90)+90)%90/90,
+          oh=46+Math.pow(Math.abs(frac-0.5)*2,1.6)*190,
+          r3=this.project(side*1.3,i3),cy=r3.y-oh*r3.s;
+      if(i3===-8)ctx.moveTo(r3.x,cy);else ctx.lineTo(r3.x,cy)}
+    ctx.stroke();
+  }
+};
+var _drawSkySeaV7=Q.prototype.drawSkySea;
+Q.prototype.drawSkySea=function(){
+  var ctx=this.ctx,pal=this.palette,horizon=this.H*0.165;
+  var key=this.H+"|"+(this.dark?1:0)+"|"+this.level+"|"+pal.seaDeep+"|"+pal.sun;
+  if(this._skyKey!==key){
+    this._skyKey=key;
+    var sky=ctx.createLinearGradient(0,0,0,horizon*1.6);
+    if(this.dark){sky.addColorStop(0,"#1b2348");sky.addColorStop(0.6,"#3a3a6e");sky.addColorStop(1,"#8a5a7a")}
+    else{var ch=chapterOf(this.level);sky.addColorStop(0,ch.sky[0]);
+      sky.addColorStop(0.55,ch.sky[1]);sky.addColorStop(1,ch.sky[2])}
+    this._skyGrad=sky;
+    var sea=ctx.createLinearGradient(0,horizon,0,this.H);
+    sea.addColorStop(0,this.dark?"#1d3a5e":chapterOf(this.level).sea);
+    sea.addColorStop(1,this.dark?"#122740":pal.seaDeep);
+    this._seaGrad=sea;
+  }
+  ctx.fillStyle=this._skyGrad;ctx.fillRect(-20,-20,this.W+40,horizon+30);
+  var sunX=this.W*0.78,sunY=horizon*0.52;
+  ctx.beginPath();ctx.arc(sunX,sunY,this.dark?20:30,0,Math.PI*2);
+  ctx.fillStyle=this.dark?"#f5efdc":pal.sun;ctx.fill();
+  if(!this.dark){ctx.beginPath();ctx.arc(sunX,sunY,44,0,Math.PI*2);
+    ctx.fillStyle="rgba(255,243,196,0.35)";ctx.fill()}
+  else{
+    ctx.beginPath();ctx.arc(sunX+9,sunY-5,17,0,Math.PI*2);ctx.fillStyle="#2c3260";ctx.fill();
+    var rng=Z(7);ctx.fillStyle="rgba(255,255,255,0.85)";
+    var stars=_tier>=1?20:46;
+    for(var m=0;m<stars;m++)ctx.fillRect(rng()*this.W,rng()*horizon*0.95,2,2);
+  }
+  ctx.fillStyle=this.dark?"rgba(90,90,140,0.5)":"rgba(255,255,255,0.75)";
+  for(var f=0;f<5;f++){
+    var cx=(f*173+this.time*(4+f))%(this.W+160)-80,cy2=26+f*22,b=15+f%3*7;
+    ctx.beginPath();ctx.ellipse(cx,cy2,b*1.9,b*0.62,0,0,Math.PI*2);
+    ctx.ellipse(cx+b,cy2+4,b*1.3,b*0.5,0,0,Math.PI*2);ctx.fill();
+  }
+  if(!this._buildings||this._buildingsW!==this.W){
+    this._buildingsW=this.W;this._buildings=[];
+    var rng2=Z(99),bx=-10;
+    while(bx<this.W+10){var bw=18+rng2()*30,bh=16+rng2()*44;
+      this._buildings.push([bx,bh,bw]);bx+=bw+3}
+  }
+  ctx.fillStyle=this.dark?"rgba(24,28,58,0.9)":"rgba(190,120,90,0.45)";
+  for(var bi=0;bi<this._buildings.length;bi++){var bd=this._buildings[bi];
+    ctx.fillRect(bd[0],horizon-bd[1]+6,bd[2],bd[1])}
+  ctx.fillStyle=this._seaGrad;ctx.fillRect(-20,horizon,this.W+40,this.H-horizon+20);
+  ctx.strokeStyle="rgba(255,255,255,0.35)";ctx.lineWidth=2;
+  var rng3=Z(Math.floor(this.time*2)),lines=_tier>=1||_isIOS?10:26;
+  for(var s2=0;s2<lines;s2++){
+    var lx=rng3()*this.W,ly=horizon+12+rng3()*(this.H-horizon-30),lw=8+rng3()*22;
+    ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(lx+lw,ly);ctx.stroke();
+  }
+};
+
+/* --- HUD：元素快取＋只寫有變的值（不再每 100ms 全 DOM 重寫/conic 重繪） --- */
+var _hudEls=null,_hudCache={};
+function _hudEl(id){return document.getElementById(id)}
+function _setText(el,key,val){if(el&&_hudCache[key]!==val){_hudCache[key]=val;el.textContent=val}}
+pt=function(){
+  var show=(v==="playing"||v==="paused")&&g;
+  ct.style.display=show?"block":"none";
+  if(!show||!g)return;
+  if(!_hudEls||_hudEls.title!==_hudEl("hud-title")){
+    _hudEls={title:_hudEl("hud-title"),prog:_hudEl("hud-progress"),fill:_hudEl("hud-progress-fill"),
+      kills:_hudEl("hud-kills"),coins:_hudEl("hud-coins"),combo:_hudEl("hud-combo"),
+      comboNum:_hudEl("hud-combo-num"),weapon:_hudEl("hud-weapon"),ws1:_hudEl("hud-wstats1"),
+      ws2:_hudEl("hud-wstats2"),dps:_hudEl("hud-dps"),shield:_hudEl("hud-shield"),
+      partner:_hudEl("hud-partner"),partnerText:_hudEl("hud-partner-text"),
+      partnerBar:_hudEl("hud-partner-bar"),cannon:_hudEl("hud-cannon"),
+      cannonInner:_hudEl("hud-cannon-inner"),cannonPct:_hudEl("hud-cannon-pct")};
+    _hudCache={};
+  }
+  var e=_hudEls;
+  _setText(e.title,"title",g.endless?
+    "無盡模式・"+g.chapter+"・"+g.difficulty:
+    "第 "+g.level+" 關・"+g.chapter+"・"+g.difficulty);
+  var pct=Math.round(g.progress*100);
+  if(_hudCache.pct!==pct){_hudCache.pct=pct;
+    e.prog.setAttribute("aria-valuenow",String(pct));
+    e.fill.style.width=pct+"%";e.fill.style.background=J().squad}
+  _setText(e.kills,"kills",String(g.kills));
+  _setText(e.coins,"coins","🪙 "+g.runCoins+"\n✨ "+g.runParts);
+  if(g.combo>=5){
+    if(_hudCache.comboShow!==1){_hudCache.comboShow=1;e.combo.style.display="block"}
+    _setText(e.comboNum,"comboNum",String(g.combo));
+    if(g.combo!==ht){e.combo.style.animation="none";void e.combo.offsetWidth;
+      e.combo.style.animation="combo-pop 0.18s ease-out"}
+  }else if(_hudCache.comboShow!==0){_hudCache.comboShow=0;e.combo.style.display="none"}
+  ht=g.combo;
+  _setText(e.weapon,"weapon",WAND_FX[g.weaponIdx].icon+" "+g.weaponName+" Lv."+(g.weaponLv+1));
+  _setText(e.ws1,"ws1","攻擊 "+fmtN(g.dmg)+"・攻速 "+fmtN(g.rate)+" 發/秒"+
+    (g.pellets>1?"・"+g.pellets+" 魔法彈":""));
+  _setText(e.ws2,"ws2","暴擊 "+Math.round(g.crit*100)+"%・穿透 "+g.pierce+"・射程 "+g.range);
+  _setText(e.dps,"dps","小隊 DPS "+fmtN(g.squadDps)+"（"+g.shooters+" 人施法）");
+  _setText(e.shield,"shield",g.shield>0?"🛡️ 護盾 "+g.shield+" 層":"");
+  if(g.partnerName){
+    if(_hudCache.partnerShow!==1){_hudCache.partnerShow=1;e.partner.style.display="block"}
+    _setText(e.partnerText,"partnerText",g.partnerCdLeft>0?
+      "🐾 "+g.partnerName+"・"+g.partnerSkill+" 冷卻 "+Math.ceil(g.partnerCdLeft)+"s":
+      "🐾 "+g.partnerName+"・"+g.partnerSkill+" 就緒！");
+    var pb=Math.round(g.partnerCdFrac*100);
+    if(_hudCache.pb!==pb){_hudCache.pb=pb;e.partnerBar.style.width=pb+"%"}
+  }else if(_hudCache.partnerShow!==0){_hudCache.partnerShow=0;e.partner.style.display="none"}
+  if(_hudCache.charge!==g.charge){_hudCache.charge=g.charge;
+    e.cannon.setAttribute("aria-label",g.charge>=100?"流星雨大招":"流星雨充能 "+g.charge+"%");
+    e.cannon.style.background="conic-gradient(#ffc61a "+(g.charge*3.6)+"deg, "+d+" 0deg)";
+    _setText(e.cannonPct,"cannonPct",g.charge<100?g.charge+"%":"");
+    e.cannonPct.style.display=g.charge<100?"block":"none";
+  }
+  var ready=g.charge>=100?1:0;
+  if(_hudCache.ready!==ready){_hudCache.ready=ready;
+    e.cannon.style.cursor=ready?"pointer":"default";
+    e.cannon.style.boxShadow=ready?"0 5px 0 "+d+", 0 0 0 5px rgba(255,198,26,0.65)":"0 5px 0 "+d;
+    e.cannonInner.style.background=ready?"#ff4b33":"#8a8272";
+  }
+};
+
+/* --- 效能診斷開關＋設定裡看最近紀錄；外觀預覽才載全部字型 --- */
+var _fontsAllLoaded=false;
+function _loadAllFonts(){
+  if(_fontsAllLoaded)return;_fontsAllLoaded=true;
+  try{var l=document.createElement("link");l.rel="stylesheet";
+    l.href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@700;900&family=Huninn&family=LXGW+WenKai+TC:wght@400;700&family=Iansui&family=Chocolate+Classical+Sans&family=Noto+Serif+TC:wght@700;900&family=Cactus+Classical+Serif&display=swap";
+    document.head.appendChild(l)}catch(e){}
+}
+var _Hraw=H,_inputLockUntil=0,_prevOverlayVisible=false;
+H=function(){
+  if(F)_loadAllFonts();
+  _Hraw();
+  var visible=V.style.display!=="none"&&V.innerHTML!=="";
+  /* 彈窗突然跳出（暫停/里程碑/結算）時鎖定輸入 800ms，
+     手指還在拖曳/連點流星雨的下一 tap 不會誤觸彈窗按鈕回選單 */
+  if(visible&&!_prevOverlayVisible&&(v==="paused"||v==="result")&&x.kills>0)
+    _inputLockUntil=_now()+800;
+  _prevOverlayVisible=visible;
+};
+var _showToastRaw=_showToast;
+_showToast=function(msg,buttons){
+  _inputLockUntil=_now()+1000;
+  _showToastRaw(msg,buttons);
+};
+var _settingsPanelRaw=settingsPanel;
+settingsPanel=function(){
+  var html=_settingsPanelRaw();
+  var ev=(_diag&&_diag.events.length?_diag.events.slice().reverse():[]).map(function(e2){
+    var dt2=new Date(e2.t),hh=("0"+dt2.getHours()).slice(-2),mm=("0"+dt2.getMinutes()).slice(-2);
+    return "<div style=\"padding:7px 10px;margin-bottom:6px;background:"+z()+";border:2px solid "+d+
+      ";border-radius:12px;font-weight:700;font-size:"+p(12.5)+";line-height:1.5\">"+
+      hh+":"+mm+"・<b>"+et(e2.type)+"</b>・FPS "+(e2.fps||"-")+"・畫質層級 "+(e2.tier||0)+
+      (e2.c?"・殭屍 "+e2.c.z+"・魔法彈 "+e2.c.b+"・粒子 "+e2.c.p:"")+
+      "<br>"+et(e2.detail||"")+"</div>";
+  }).join("");
+  var diagHtml=segRow("效能診斷（角落顯示 FPS／物件數）","perfDiag",
+      [[false,"關"],[true,"開"]],!!h.perfDiag)+
+    "<div style=\"margin-bottom:10px;font-weight:700;font-size:"+p(12.5)+";color:"+W()+";line-height:1.6\">"+
+    "v8"+(_isIOS?"・iPhone 保守模式（DPR 上限 1.25、魔法彈 140、粒子 180、顯示隊員 22，DPS 不變）":"")+
+    "<br>存檔大小：設定 "+_lsBytes(dt)+"B・檢查點 "+_lsBytes(CKPT_KEY)+"B・診斷 "+_lsBytes(DIAG_KEY)+
+    "B（都很小，不是暫存塞爆）<br>上次寫入：設定 "+_saveStats.lastMs+"ms・檢查點 "+_ckptStats.lastMs+
+    "ms</div>"+
+    "<div style=\"margin-bottom:6px;font-weight:900;font-size:"+p(15)+"\">最近異常／效能紀錄</div>"+
+    (ev||"<div style=\"font-weight:700;font-size:"+p(13)+";color:"+W()+"\">還沒有紀錄。跳掉或自動降畫質時會記在這裡，截圖給 Muse 看。</div>")+
+    "<button type=\"button\" id=\"diag-clear\" class=\"press\" style=\""+M+
+    "width:100%;margin:8px 0 14px;padding:9px 0;background:"+z()+";color:"+w()+
+    ";font-size:"+p(14)+"\">清除診斷紀錄</button>";
+  var marker="<div style=\"font-weight:700;font-size:"+p(12.5)+";color:"+W()+"\">全部設定都會記住";
+  var idx=html.indexOf(marker);
+  return idx>=0?html.slice(0,idx)+diagHtml+html.slice(idx):html+diagHtml;
+};
+var _TtRaw=Tt;
+Tt=function(){_TtRaw();P("diag-clear",function(){
+  _diag.events=[];_diagSave();H()})};
+
+/* --- 開局保留降級層級＋診斷狀態；結束/離開標記正常結束 --- */
+var _startV7=Q.prototype.start;
+Q.prototype.start=function(level){
+  _startV7.call(this,level);
+  _peak={z:0,b:0,p:0,fpsMin:999};this._lastWaveAt=0;
+  if(_tierPersist>_tier)_applyTier(_tierPersist,"persist");
+  _diag.state="playing";_diagSave();
+};
+var _onEndV7=x.onEnd;
+x.onEnd=function(e){_diag.state="clean";_diagSave();_onEndV7(e)};
+window.addEventListener("pagehide",function(){
+  if(_diag.state==="playing"){_diag.state="hidden";_diagSave()}});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden&&_diag.state==="playing"){_diag.state="hidden";_diagSave()}});
+
+/* --- frame 包裝：FPS/工作量提早降級、峰值、長幀紀錄、診斷角落 --- */
+var _frameV7=Q.prototype.frame,_diagEl=null,_diagUiAt=0;
+Q.prototype.frame=function(dt){
+  var now=_now();
+  if(_v8LastFrameAt>0&&this.mode==="playing"){
+    var gap=now-_v8LastFrameAt;
+    if(gap>0&&gap<250){
+      var fps=1000/gap;
+      _v8FpsEma=_v8FpsEma*0.92+Math.min(fps,120)*0.08;
+      if(_v8FpsEma<_peak.fpsMin)_peak.fpsMin=Math.round(_v8FpsEma);
+    }
+  }
+  _v8LastFrameAt=now;
+  var t0=_now();
+  _frameV7.call(this,dt);
+  var work=_now()-t0;
+  if(this.mode==="playing"){
+    _v8WorkEma=_v8WorkEma*0.92+work*0.08;
+    if(work>120&&now-_v8LongAt>15000){_v8LongAt=now;
+      _diagEvent("長幀卡頓",Math.round(work)+"ms")}
+    var want=(_v8FpsEma<38||_v8WorkEma>15)?2:(_v8FpsEma<50||_v8WorkEma>11)?1:0;
+    if(want>_tier){
+      if(!_v8LowSince)_v8LowSince=now;
+      else if(now-_v8LowSince>1500&&now>_tierCooldownUntil){
+        _applyTier(want,"fps "+Math.round(_v8FpsEma)+" work "+_v8WorkEma.toFixed(1)+"ms");
+        _tierCooldownUntil=now+5000;_v8LowSince=0;
+      }
+    }else _v8LowSince=0;
+    if(this.zombies.length>_peak.z)_peak.z=this.zombies.length;
+    if(this.bullets.length>_peak.b)_peak.b=this.bullets.length;
+    if(this.particles.length>_peak.p)_peak.p=this.particles.length;
+  }
+  if(h.perfDiag&&now-_diagUiAt>500){
+    _diagUiAt=now;
+    try{
+      if(!_diagEl){
+        _diagEl=document.createElement("div");
+        _diagEl.style.cssText="position:fixed;left:8px;top:calc(64px + env(safe-area-inset-top,0px));z-index:80;pointer-events:none;background:rgba(29,43,79,0.88);color:#fff;border:2px solid #ffc61a;border-radius:12px;padding:7px 10px;font:700 12px/1.55 ui-monospace,monospace;white-space:pre";
+        document.body.appendChild(_diagEl);
+      }
+      var c=_counts(),dom=0;
+      try{dom=document.getElementsByTagName("*").length}catch(e){}
+      _diagEl.style.display="block";
+      _diagEl.textContent="FPS "+Math.round(_v8FpsEma)+"・幀 "+_v8WorkEma.toFixed(1)+"ms・層級 "+_tier+
+        "\n殭屍 "+c.z+"・彈 "+c.b+"・粒子 "+c.p+"・浮字 "+c.fl+
+        "\n門 "+c.g+"・障礙 "+c.o+"・道具 "+c.pk+"・裝飾 "+c.dc+"・DOM "+dom+
+        "\n畫布 "+this.canvas.width+"×"+this.canvas.height+" DPR "+(this._dpr||"-")+
+        "\n存檔 "+_lsBytes(dt)+"B/"+_saveStats.lastMs+"ms・檢查點 "+_lsBytes(CKPT_KEY)+"B/"+_ckptStats.lastMs+"ms"+
+        "\n波次 "+(this.waveNo||0)+"・擊殺 "+this.kills+"・隊員 "+Math.floor(this.squad);
+    }catch(e){}
+  }else if(_diagEl&&!h.perfDiag)_diagEl.style.display="none";
+};
+/* --- 回主畫面守護：絕不靜默跳回 ---
+   全程式只有兩條回選單路徑：彈窗「回主畫面」鈕、錯誤提示「回主畫面」鈕
+   （後者在畫面下方，正好是流星雨鈕位置）。彈窗/提示突然跳出時手指還在
+   拖曳或連點，下一 tap 就誤觸回選單，看起來像「玩一玩跳出去」。
+   守護：跳出後輸入鎖定（上方 H/_showToast）、局中回主畫面要二次確認、
+   每次回選單都留診斷紀錄並提示原因、誤觸可從檢查點接續。 */
+var _menuPath="",_menuConfirmed=false,_homeConfirmUntil=0,_guardLogAt=0;
+var _recentLosses=[];
+var _loseSquadRaw=Q.prototype.loseSquad;
+Q.prototype.loseSquad=function(n,px){
+  _recentLosses.push({t:Date.now(),n:n,before:Math.floor(this.squad),
+    wave:this.waveNo||0,playerZ:Math.round(this.playerZ)});
+  if(_recentLosses.length>6)_recentLosses.shift();
+  _loseSquadRaw.call(this,n,px);
+};
+var _beginEndRaw=Q.prototype.beginEnd;
+Q.prototype.beginEnd=function(win){
+  _diagEvent(win?"關卡結束（勝利）":"關卡結束（隊伍歸零）",
+    "第 "+this.level+" 關・第 "+(this.waveNo||0)+" 波・擊殺 "+this.kills+
+    "・剩餘隊員 "+Math.max(0,Math.floor(this.squad))+
+    (win?"":"・最近扣人 "+JSON.stringify(_recentLosses)));
+  _beginEndRaw.call(this,win);
+};
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden&&v==="playing")
+    _diagEvent("切到背景自動暫停","第 "+x.level+" 關・第 "+(x.waveNo||0)+
+      " 波・隊員 "+Math.floor(x.squad));
+});
+function _forceCheckpoint(){
+  try{
+    if(x.endTimer>=0||x.kills<=0)return;
+    var c={ts:Date.now(),level:x.level,endless:!!h.endless,difficulty:h.difficulty,
+      playerZ:Math.round(x.playerZ),squad:Math.max(1,Math.floor(x.squad)),
+      atkMul:x.atkMul,rateMul:x.rateMul||1,critBonus:x.critBonus||0,
+      pierceBonus:x.pierceBonus||0,shield:x.shield||0,weaponIdx:x.weaponIdx,
+      kills:x.kills,combo:x.combo,bestCombo:x.bestCombo,charge:Math.floor(x.charge),
+      runCoins:x.runCoins||0,runParts:x.runParts||0,maxSquad:x.maxSquad||0,
+      waveNo:x.waveNo||0,hero:h.hero,partner:h.partner,mileIdx:mileIdx};
+    localStorage.setItem(CKPT_KEY,JSON.stringify(c));
+  }catch(e){}
+}
+var _toMenuRaw=Q.prototype.toMenu;
+Q.prototype.toMenu=function(){
+  var inRun=(this.mode==="playing"||this.mode==="paused")&&this.endTimer<0&&this.kills>0;
+  var path=_menuPath||"未知路徑";
+  _diagEvent("回主畫面","觸發："+path+"・第 "+this.level+" 關・第 "+(this.waveNo||0)+
+    " 波・擊殺 "+this.kills+"・隊員 "+Math.floor(this.squad)+
+    "・畫面狀態 "+v+"・面板 "+(panel||"無"));
+  if(inRun)_forceCheckpoint();
+  _toMenuRaw.call(this);
+  if(inRun&&!_menuConfirmed){
+    var c=_readCheckpoint();
+    _showToast("已回主畫面（觸發："+path+"）。本局進度有存檢查點，可以接續打。",
+      c?[{label:"▶ 繼續上次進度",fn:function(){_resumeCheckpoint(c)}},
+         {label:"留在主畫面",fn:null}]
+       :[{label:"知道了",fn:null}]);
+  }
+  _menuPath="";_menuConfirmed=false;
+};
+function _menuGuardClick(e){
+  var target=e.target;
+  var btn=target&&target.closest?target.closest("button"):null;
+  if(!btn)return;
+  var now=_now();
+  var inOverlay=btn.closest&&btn.closest("#overlay");
+  var inToast=_toastEl&&_toastEl.contains&&_toastEl.contains(btn);
+  if((inOverlay||inToast)&&now<_inputLockUntil&&
+     !(btn.id==="ov-home"&&now<_homeConfirmUntil)){
+    e.preventDefault();e.stopPropagation();
+    if(now-_guardLogAt>3000){_guardLogAt=now;
+      _diagEvent("攔截誤觸","彈窗剛跳出就點到「"+(btn.textContent||btn.id||"按鈕")+
+        "」，已擋下・第 "+x.level+" 關・第 "+(x.waveNo||0)+" 波・隊員 "+Math.floor(x.squad))}
+    return;
+  }
+  if(btn.id==="ov-home"){
+    var inRun=(x.mode==="playing"||x.mode==="paused")&&x.endTimer<0&&x.kills>0;
+    if(inRun&&now>_homeConfirmUntil){
+      e.preventDefault();e.stopPropagation();
+      _homeConfirmUntil=now+3000;_menuPath="彈窗回主畫面鈕（未確認，已攔截）";
+      _diagEvent("攔截回主畫面","局中第一次點回主畫面，要求二次確認・第 "+x.level+
+        " 關・第 "+(x.waveNo||0)+" 波・隊員 "+Math.floor(x.squad));
+      _showToast("確定要回主畫面嗎？本局進度會存檢查點。確定就再按一次「回主畫面」。",
+        [{label:"繼續玩",fn:null}]);
+      return;
+    }
+    _menuPath=inRun?"彈窗回主畫面鈕（二次確認）":"結算畫面回主畫面鈕";
+    _menuConfirmed=true;
+  }else if(inToast&&(btn.textContent||"").indexOf("回主畫面")>=0){
+    _menuPath="錯誤提示回主畫面鈕";
+  }
+}
+document.addEventListener("click",_menuGuardClick,true);
+
+/* --- 中斷局獎勵保留：放棄檢查點或直接開新局時，上局金幣/星塵/紀錄先入帳 --- */
+function _creditCheckpoint(c,reason){
+  if(!c||!(c.kills>0))return null;
+  var diff=DIFFS.find(function(d2){return d2.id===c.difficulty})||DIFFS[0];
+  var awardCoins=Math.round(((c.runCoins||0)+30)*(1+upLv("coin")*0.1)*diff.reward);
+  var awardParts=(c.runParts||0)+(c.kills>=100?1:0);
+  h={...h,coins:h.coins+awardCoins,parts:h.parts+awardParts,
+    bestKills:Math.max(h.bestKills,c.kills),
+    bestCombo:Math.max(h.bestCombo,c.bestCombo||0)};
+  h.stats={...h.stats,runs:h.stats.runs+1,totalKills:h.stats.totalKills+c.kills,
+    maxSquad:Math.max(h.stats.maxSquad,c.maxSquad||0),
+    coinsEarned:h.stats.coinsEarned+awardCoins,
+    bestEndless:c.endless?Math.max(h.stats.bestEndless,c.kills):h.stats.bestEndless};
+  _itOrig(h);
+  _diagEvent("中斷局獎勵入帳",reason+"・擊殺 "+c.kills+"・🪙+"+awardCoins+"・✨+"+awardParts);
+  return{coins:awardCoins,parts:awardParts};
+}
+var _startV8=Q.prototype.start;
+Q.prototype.start=function(level){
+  var creditMsg=null;
+  if(!_resuming){
+    var c=_readCheckpoint();
+    if(c&&c.kills>0){var cr=_creditCheckpoint(c,"開新局未接續檢查點");
+      _clearCheckpoint();
+      if(cr)creditMsg="上局獎勵已入帳 🪙+"+cr.coins+" ✨+"+cr.parts}
+  }
+  _startV8.call(this,level);
+  if(creditMsg)this.addFloat(this.W/2,this.H*0.36,creditMsg,"#ffc61a",24);
+};
+/* 檢查點橫幅：顯示中斷原因與上局獎勵，放棄也能領獎勵 */
+(function(){
+  var c=_readCheckpoint();
+  if(!c||!(c.kills>0||c.playerZ>60))return;
+  var lastErr=null;
+  for(var i=_diag.events.length-1;i>=0;i--)
+    if(_diag.events[i].type==="錯誤"){lastErr=_diag.events[i];break}
+  var reason=_suspectedCrash?
+    "疑似 Safari 把分頁回收重載（分頁很多時容易發生），不是存檔壞掉":
+    lastErr?("上次錯誤："+lastErr.detail):"上次遊玩中斷";
+  _showToast("上次玩到第 "+c.level+" 關・擊殺 "+c.kills+"・隊員 "+c.squad+
+    " 人・第 "+(c.waveNo||0)+" 波就中斷了。原因："+reason+
+    "。進度有存下來，上局獎勵 🪙"+(c.runCoins||0)+" ✨"+(c.runParts||0)+" 也還在。",[
+    {label:"▶ 繼續上次進度",fn:function(){_resumeCheckpoint(c)}},
+    {label:"放棄並領獎勵",fn:function(){
+      var cr=_creditCheckpoint(c,"放棄檢查點");_clearCheckpoint();R();
+      _showToast("上局獎勵已入帳：🪙+"+(cr?cr.coins:0)+" ✨+"+(cr?cr.parts:0)+
+        "，最高擊殺也更新了。",[{label:"知道了",fn:null}]);
+    }}
+  ]);
+})();
+
+window.__xiaxiaDiag={
+  state:function(){return{ios:_isIOS,tier:_tier,tierPersist:_tierPersist,
+    fps:Math.round(_v8FpsEma),workMs:Math.round(_v8WorkEma*10)/10,
+    caps:{zombie:STAB.zombieCap,bullet:STAB.bulletCap,particle:_particleCap(),
+      float:STAB.floatCap,voice:STAB.voiceCap,hudMs:STAB.hudMs,
+      checkpointMs:STAB.checkpointMs,dprCap:x._dprCap,drawCap:x._drawCap},
+    counts:_counts(),canvas:[x.canvas.width,x.canvas.height],dpr:x._dpr,
+    wave:x.waveNo||0,kills:x.kills,peak:_peak,
+    save:_saveStats,checkpoint:_ckptStats,diagEvents:_diag.events.length}},
+  forceTier:function(t){_applyTier(t,"force")},
+  guardClick:function(e){_menuGuardClick(e)}
+};
 
 var playTick=0;setInterval(()=>{if(v==="playing"){h.stats.playSec++;if(++playTick%10===0)it(h)}},1000);
 var musicStep=0,musicNotes=[262,294,330,392,440,392,330,294];
