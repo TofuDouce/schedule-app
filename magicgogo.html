@@ -1182,7 +1182,7 @@ sfxVol:0.8,musicVol:0.4,vibrate:!0,cannonSide:"right",quality:"mid",
 stats:{totalKills:0,runs:0,wins:0,bosses:0,maxSquad:0,playSec:0,coinsEarned:0,bestEndless:0,hellWins:0}},dt="xiaxia-defense-settings-v2",tt=null;function mt(){try{let e=localStorage.getItem(dt);if(e)return normSave(JSON.parse(e))}catch{}return tt?normSave(tt):normSave(null)}function it(e){tt={...e};try{localStorage.setItem(dt,JSON.stringify(e))}catch{}}var d="#1d2b4f",h=mt(),v="menu",F=!1,U=!1,E=Math.min(20,Math.max(1,h.unlockedLevel||1)),C=null,g=null,ht=0,panel="",cardChoices=null,mileIdx=0,x,q=document.getElementById("wrap"),gt=document.getElementById("game-canvas"),ct=document.getElementById("hud"),A=document.getElementById("menu"),V=document.getElementById("overlay"),J=()=>lt(h.theme),X=()=>h.dark?"#2a2438":"#fff8e8",w=()=>h.dark?"#f5ecd8":d,W=()=>h.dark?"#c9bdd8":"#5a6478",p=(e)=>`calc(${e}px * var(--fs))`;function et(e){return e.replace(/[&<>"']/g,(s)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[s])}function xt(){if(!x)return;x.palette=J(),x.dark=h.dark,x.fontFamily=K(h.font).family,x.setSound(h.sound||h.musicVol>0),x.sfx.vol=h.sound?h.sfxVol:0}function j(e){h={...h,...e},it(h),xt(),vt(),ft(),pt(),st(),H()}function Y(e){x.unlockAudio(),C=null,panel="",cardChoices=null,mileIdx=0,E=e,x.start(e),v="playing",R()}function yt(e){
   let diff=diffOf(),runCoins=x.runCoins||0,runParts=x.runParts||0;
   let bonus=e.win?120+e.level*30:30;
-  let awardCoins=Math.round((runCoins+bonus)*(1+upLv("coin")*0.1)*diff.reward);
+  let awardCoins=Math.round((runCoins+bonus)*(1+upLv("coin")*0.06)*diff.reward);
   let awardParts=runParts+(e.win?2+Math.floor(e.level/2)+(h.difficulty==="hell"?2:h.difficulty==="hard"?1:0):(e.kills>=100?1:0));
   C={...e,awardCoins:awardCoins,awardParts:awardParts,endless:!!h.endless,difficulty:diff.name,maxSquad:x.maxSquad||e.squadLeft};
   v="result";
@@ -1210,7 +1210,7 @@ stats:{totalKills:0,runs:0,wins:0,bosses:0,maxSquad:0,playSec:0,coinsEarned:0,be
         <div id="hud-progress" role="progressbar" aria-label="關卡進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
           style="position:relative;margin:4px auto 0;height:16px;max-width:300px;border-radius:999px;background:#fff8e8;border:2.5px solid ${d}">
           <div id="hud-progress-fill" style="height:100%;border-radius:999px;width:0%;transition:width .15s"></div>
-          <div style="position:absolute;right:-4px;top:50%;width:16px;height:16px;transform:translateY(-50%) rotate(45deg);background:#e83a2f;border:2.5px solid ${d};border-radius:3px"></div>
+          <div id="hud-progress-diamond" style="position:absolute;left:-8px;top:50%;width:16px;height:16px;transform:translateY(-50%) rotate(45deg);background:#e83a2f;border:2.5px solid ${d};border-radius:3px;transition:left .15s;z-index:1"></div>
         </div>
       </div>
       <div style="margin-top:10px;width:64px;flex-shrink:0;text-align:right">
@@ -1672,7 +1672,7 @@ function weaponDetailPanel(){
     `<div style="font-weight:800;font-size:${p(14)};line-height:1.7">
       隊員 ${g.squad} 人・護盾 ${g.shield} 層<br>
       攻擊倍率 ×${fmtN(g.atkMul)}・攻速倍率 ×${fmtN(g.rateMul)}<br>
-      本局已得 🪙 ${g.runCoins}　✨ ${g.runParts}（結算時入帳）<br>
+      本局已得 🪙 ${Math.floor(g.runCoins)}　✨ ${Math.floor(g.runParts)}（結算時入帳，另乘難度與金幣加成）<br>
       主角 ${g.heroName||""}（${charOf(h.hero||"pig").passive}）${g.partnerName?"・夥伴 "+g.partnerName+"（"+g.partnerSkill+"）":""}</div>`;
   if(next)body+=`<div style="margin-top:12px;font-weight:900;font-size:${p(15)}">下一支：${next.name}</div>
     <div style="font-weight:700;font-size:${p(13.5)};color:${W()}">攻擊 ${fmtN(g.dmg)} → 基礎 ${I[g.weaponIdx+1].dmg}・攻速 ${fmtN(g.rate)} → ${I[g.weaponIdx+1].rate} 發/秒・暴擊 ${Math.round(I[g.weaponIdx+1].crit*100)}%・穿透 ${I[g.weaponIdx+1].pierce}・射程 ${I[g.weaponIdx+1].range}</div>`;
@@ -2909,7 +2909,7 @@ document.addEventListener("click",_menuGuardClick,true);
 function _creditCheckpoint(c,reason){
   if(!c||!(c.kills>0))return null;
   var diff=DIFFS.find(function(d2){return d2.id===c.difficulty})||DIFFS[0];
-  var awardCoins=Math.round(((c.runCoins||0)+30)*(1+upLv("coin")*0.1)*diff.reward);
+  var awardCoins=Math.round(((c.runCoins||0)+30)*(1+upLv("coin")*0.06)*diff.reward);
   var awardParts=(c.runParts||0)+(c.kills>=100?1:0);
   h={...h,coins:h.coins+awardCoins,parts:h.parts+awardParts,
     bestKills:Math.max(h.bestKills,c.kills),
@@ -5590,6 +5590,26 @@ Q.prototype.update=function(dt){
   if((this.critBonus||0)>0.4)this.critBonus=0.4;
   if((this.pierceBonus||0)>3)this.pierceBonus=3;
 };
+/* 進度條修正：最終版 HUD 改寫漏了填色更新，菱形也固定在終點；
+   補回填色，菱形改為跟著進度移動的位置標記 */
+var _chPt=pt;
+pt=function(){
+  _chPt();
+  if(!g)return;
+  var fill=document.getElementById("hud-progress-fill");
+  var diamond=document.getElementById("hud-progress-diamond");
+  var bar=document.getElementById("hud-progress");
+  var pct=Math.max(0,Math.min(100,g.progress*100));
+  if(fill){
+    fill.style.width=pct+"%";
+    fill.style.background=J().accent;
+    fill.style.opacity="1";
+  }
+  if(diamond)diamond.style.left="calc("+pct+"% - 8px)";
+  if(bar)bar.setAttribute("aria-valuenow",String(Math.round(pct)));
+  var coinsEl=document.getElementById("hud-coins");
+  if(coinsEl)coinsEl.textContent="🪙 "+Math.floor(g.runCoins||0)+"\n✨ "+Math.floor(g.runParts||0);
+};
 /* --- 門生成：兩邊都附代價（神秘門的真身也附，穿過才知道） --- */
 var _chMakeGate=Q.prototype.makeGate;
 Q.prototype.makeGate=function(z,i){
@@ -5784,8 +5804,15 @@ var _chKill=Q.prototype.killZombie;
 Q.prototype.killZombie=function(e,pow){
   var alive=e.state==="alive";
   _chKill.call(this,e,pow);
-  if(alive&&_chTier(this)>0)
-    this.runCoins=(this.runCoins||0)+_chTier(this)*0.15;
+  /* 無盡壓力金幣：整數累積，不產生小數點金幣 */
+  if(alive&&_chTier(this)>0){
+    this._chCoinFrac=(this._chCoinFrac||0)+_chTier(this)*0.15;
+    if(this._chCoinFrac>=1){
+      var _whole=Math.floor(this._chCoinFrac);
+      this.runCoins=(this.runCoins||0)+_whole;
+      this._chCoinFrac-=_whole;
+    }
+  }
   if(alive&&this.mode==="playing"&&this.endTimer<0){
     this._chKillCount=(this._chKillCount||0)+1;
     if(this._chKillCount%50===0&&this.squad<70){
