@@ -224,7 +224,7 @@ Q.prototype.applyGate=function(o){
 };
 Q.prototype.pushHud=function(){
   let st=wStats(this.weaponIdx,this.atkMul,this.rateMul,this.critBonus,this.pierceBonus);
-  let shooters=Math.min(Math.floor(this.squad),90);
+  let shooters=Math.floor(Math.min(75,this.squad<=40?this.squad:40+(this.squad-40)*0.45));
   this.onHud({level:this.level,bossName:L(this.level),kills:this.kills,combo:this.combo,
     squad:Math.max(0,Math.floor(this.squad)),weaponName:st.name,weaponLv:st.lv,weaponIdx:this.weaponIdx,
     dmg:st.dmg,rate:st.rate,pellets:st.pellets,crit:st.crit,pierce:st.pierce,range:st.range,
@@ -1336,7 +1336,7 @@ function st(){
             style="${M}padding:6px 12px;background:${h.endless?"#ffe45e":z()};color:${h.endless?d:w()};font-size:${p(13.5)};border-radius:999px">♾️ 無盡模式${h.endless?"：開":""}</button>
         </div>
         <div style="margin-bottom:8px;display:grid;grid-template-columns:repeat(5,1fr);gap:6px" role="group" aria-label="關卡選擇">${lvBtns}</div>
-        <div style="margin-bottom:10px;font-weight:700;font-size:${p(13.5)};color:${W()}">${h.endless?`無盡模式・${ch.name}場景・敵人隨距離變強・最佳擊殺 ${h.stats.bestEndless}`:`第 ${chapIdx} 章・${ch.name}・第 ${E} 關 Boss：${et(L(E))}`}・${diffOf().desc}</div>
+        <div style="margin-bottom:10px;font-weight:700;font-size:${p(13.5)};color:${W()}">${h.endless?`無盡模式・${ch.name}場景・每 40 秒壓力升級・漏怪扣人・門都有代價・最佳擊殺 ${h.stats.bestEndless}`:`第 ${chapIdx} 章・${ch.name}・第 ${E} 關 Boss：${et(L(E))}`}・${diffOf().desc}</div>
         <button type="button" id="menu-start" class="press" style="${M}width:100%;padding:11px 0;color:#fff;background:#ff4b33;border-radius:18px;box-shadow:0 6px 0 ${d};font-size:${p(23)};letter-spacing:4px;text-shadow:2px 2px 0 rgba(29,43,79,0.55)">▶ ${h.endless?"無盡出戰":"開始冒險"}</button>
         <div style="margin-top:9px;text-align:center;font-weight:700;font-size:${p(12.5)};color:${W()}">左右拖曳移動・選魔法陣門看預估結果・夥伴會自動放技能・Boss 紅區要閃開</div>
       </div>
@@ -1413,7 +1413,7 @@ function wt(){
     <div style="margin:16px 0 10px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center">${stats}</div>
     <div style="margin-bottom:16px;padding:12px;background:#fff3c4;border:2.5px solid ${d};border-radius:16px;text-align:center;color:${d};font-weight:900;font-size:${p(17)}">
       結算獎勵　🪙 +${e.awardCoins} 金幣　✨ +${e.awardParts} 星塵
-      <div style="font-weight:700;font-size:${p(12.5)};color:#5a6478;margin-top:3px">目前持有 🪙 ${h.coins}　✨ ${h.parts}，可到魔杖庫／夥伴／養成花用</div>
+      <div style="font-weight:700;font-size:${p(12.5)};color:#5a6478;margin-top:3px">本局漏怪 ${x.leaks||0} 隻・漏怪扣 ${x.leakDamage||0} 人<br>目前持有 🪙 ${h.coins}　✨ ${h.parts}，可到魔杖庫／夥伴／養成花用</div>
     </div>
     ${e.win&&!e.endless&&e.level<20?B("ov-next",`▶ 下一關（第 ${e.level+1} 關）`,"#ff4b33","#fff"):""}
     ${B("ov-retry",e.win?"↻ 再玩本關":"↻ 重新挑戰",e.win&&e.level<20&&!e.endless?z():"#ff4b33",e.win&&e.level<20&&!e.endless?w():"#fff")}
@@ -1424,13 +1424,13 @@ function Mt(){
   let items=[
     "👆 <b>左右拖曳</b>（或方向鍵）移動小隊，小隊自動向前跑、自動施法。",
     "🐾 <b>選角夥伴</b>：開局四選一主角（魔法小豬喵／滷之助／南瓜／羊），全隊都是主角戴魔法帽拿魔杖；沒選的 3 位是夥伴候選，選 1 位跟在隊旁自動放技能（南瓜俯衝清排、滷之助補員護盾、羊定身、小豬喵星星愛心雨）。主角各有小被動，夥伴可用金幣解鎖、升級，第一位夥伴免費領取。",
-    "✨ <b>魔法陣門</b>永遠是不同種類的抉擇：+人數 vs 人數 ×1.5／×2／×3、攻擊 vs 攻速、暴擊 vs 穿透、魔杖升級 vs 補人、流星雨充能 vs 護盾，還有紅色風險門（人數 -30% 但攻擊 ×2）。門上小字會顯示預估結果，例如 38 → 57 人。",
+    "✨ <b>魔法陣門</b>永遠是不同種類的抉擇，而且<b>每一扇都有代價</b>：+人數（攻擊 -10% 左右）vs 人數 ×2（攻速 -12% 左右）、攻擊 +（扣人數）vs 攻速 +（扣攻擊）、暴擊 vs 穿透、魔杖升級（扣 12% 人數）vs 補人，還有紅色風險門（人數 -30% 但攻擊 ×2）。門上 ⚠ 是代價，小字顯示預估結果與扣後人數，選之前先算清楚。",
     "🪄 左下<b>魔杖卡</b>顯示攻擊力、攻速（發/秒）、暴擊率、穿透、射程與小隊 DPS，點卡暫停看詳細與下一支預覽。魔杖庫有 9 支（星星／愛心／泡泡／藤蔓／月亮／冰雪緩速／火焰燃燒／雷電連鎖／流星），可解鎖、升級、選起始魔杖，每支魔法彈特效都不同。",
-    "🧟 敵人有普通／快速／大塊頭／噴吐／<b>爆裂</b>（靠近自爆）／<b>護盾</b>（先打掉藍色護盾）／<b>精英</b>（掉魔法寶箱，金幣＋星塵）。路上的<b>魔藥大釜</b>打爆會魔藥爆炸傷敵，<b>水晶</b>與<b>魔藥瓶</b>路障要繞開或打碎，撿<b>魔藥</b>補流星雨充能。",
+    "🧟 敵人有普通／快速／大塊頭／噴吐／<b>爆裂</b>（靠近自爆）／<b>護盾</b>（先打掉藍色護盾）／<b>精英</b>（掉魔法寶箱，金幣＋星塵）。<b>沒打死的敵人從側邊漏過去也會扣人</b>（大塊頭漏怪扣 3、精英扣 4），還會中斷連殺、扣流星雨充能；被凍住的敵人被撞碎不扣人。關卡越接近 Boss 敵人越硬，<b>無盡模式每 40 秒壓力升一級</b>，敵人更硬、更密、漏怪扣更多。路上的<b>魔藥大釜</b>打爆會魔藥爆炸傷敵，<b>水晶</b>與<b>魔藥瓶</b>路障要繞開或打碎，撿<b>魔藥</b>補流星雨充能。",
     "⭐ 擊殺達里程碑會跳出<b>三選一強化卡</b>；每章 Boss 造型與招式都不同（纜繩橫掃／輪胎碾壓／巨錨砸落／末班車衝撞／霓虹光束），紅色預警範圍出現時<b>左右閃開</b>。",
     "🪙 結算得<b>金幣與星塵</b>，花在魔杖庫、夥伴解鎖升級與永久養成（起始人數、攻擊、攻速、暴擊、流星雨、金幣加成、護盾）。",
     "🗺️ 共 <b>20 關 5 章</b>（大橋／廢車場／港口／地鐵／城市夜戰），普通／困難／地獄三種難度獎勵不同，還有無盡模式。",
-    "🎲 第 2 關起每關有一種<b>本關異變</b>；路上會發生<b>突發事件</b>（流星落下要閃、寶物小偷打倒可抽卡、救出小怪獸火力全開）。隊員超過 40 人後增加變慢，上限 150 人。",
+    "🎲 第 2 關起每關有一種<b>本關異變</b>；路上會發生<b>突發事件</b>（流星落下要閃、寶物小偷打倒可抽卡、救出小怪獸火力全開）。隊員超過 35 人後增加變慢，上限 120 人，施法人數也遞減。",
     "☄️ 右下<b>流星雨</b>大招充滿後點按（或在設定開自動流星雨）；🎛️ 設定可調速度、傷害數字、血條、震屏、音量、左右手與畫質。",
   ].map(s=>`<li>${s}</li>`).join("");
   return _(at(`
@@ -2011,11 +2011,11 @@ Q.prototype.spawnHorde=function(z,count){
 /* --- 射擊：先篩可見目標再掃描；魔法彈上限 240 即時結算＋物件池 --- */
 Q.prototype.updateShooting=function(dt){
   if(this.endTimer>=0||this.squad<=0)return;
-  var w=I[this.weaponIdx],shooters=Math.min(this.squad,90);
+  var w=I[this.weaponIdx],shooters=Math.min(75,this.squad<=40?this.squad:40+(this.squad-40)*0.45);
   this.fireAcc+=dt*shooters*w.rate*(this.rateMul||1);
   var range=w.range||60,targets=this._targets||(this._targets=[]);targets.length=0;
   for(var i=0;i<this.zombies.length;i++){var z=this.zombies[i],rel=z.z-this.playerZ;
-    if(z.state==="alive"&&rel>=2&&rel<=range)targets.push(z)}
+    if(z.state==="alive"&&rel>=0.6&&rel<=range)targets.push(z)}
   var a=0;
   while(this.fireAcc>=1&&a++<14){this.fireAcc-=1;this.fireOne(w)}
   if(this.fireAcc>2)this.fireAcc=2;
@@ -2023,7 +2023,7 @@ Q.prototype.updateShooting=function(dt){
 Q.prototype.fireOne=function(w){
   var best=null,bestScore=1/0,range=w.range||60,self=this;
   function consider(nx,nz,obj,bonus){
-    var rel=nz-self.playerZ; if(rel<2||rel>range)return;
+    var rel=nz-self.playerZ; if(rel<0.6||rel>range)return;
     var score=rel+Math.abs(nx-self.squadX)*16+bonus;
     if(score<bestScore){bestScore=score;best=obj}
   }
@@ -5514,6 +5514,350 @@ _resumeCheckpoint=function(c){
   if(c.v5)x.v5={boom:c.v5.boom||0,frost:c.v5.frost||0,bolt:c.v5.bolt||0};
   x.squad=Math.min(SQUAD_MAX,x.squad);_v5Badge();
 };
+
+/* ===== 挑戰改版：漏怪扣人・門必有代價・密度與壓力曲線 =====
+   查明漏怪原因：核心接觸判定要求敵人與小隊橫向對齊（|x-隊伍x|<0.42）
+   才扣人；沒對齊的敵人走到身後就被陣列修剪默默刪掉，所以直接穿越沒事。
+   本層在敵人跨過小隊線時統一結算：對齊的照舊接觸傷害（精英/護盾額外加扣），
+   從側邊漏過去的依種類扣人、斷連殺、扣流星雨充能，不再有免費穿越。
+   門：每一扇增益門都附明確代價（攻擊/攻速/人數三選一的取捨），
+   風險門與交易門本身已含代價不重複收。難度：關卡內越接近 Boss 血量越高，
+   無盡每 45 秒壓力 +1 級（血量、密度、漏怪傷害一起爬），獎勵同步微升。 */
+function _chTier(g){return h.endless?Math.floor((g._chTime||0)/40):0}
+function _chDiffDensity(){return h.difficulty==="hell"?1.3:h.difficulty==="hard"?1.15:1}
+function _chCostText(c){
+  if(!c)return"";
+  return c.type==="atk"?"攻擊 -"+c.value+"%":
+         c.type==="rate"?"攻速 -"+c.value+"%":"人數 -"+c.value+"%";
+}
+function _chAssignCost(g,o){
+  if(!o||o.cost||o.kind==="risk"||o.kind==="trade"||o.kind==="mystery")return o;
+  var r=g.rng?g.rng():Math.random(),pick=function(a,b){return Math.round(a+r*(b-a))};
+  var c=null;
+  switch(o.kind){
+    case "add":c={type:"atk",value:pick(8,13)};break;
+    case "mul":c={type:"rate",value:o.value>=3?15:o.value>=2.5?13:pick(10,13)};break;
+    case "atkUp":c={type:"squad",value:pick(8,12)};break;
+    case "rateUp":c={type:"atk",value:pick(8,12)};break;
+    case "critUp":c={type:"rate",value:10};break;
+    case "pierceUp":c={type:"atk",value:12};break;
+    case "weapon":c={type:"squad",value:12};break;
+    case "charge":c={type:"squad",value:6};break;
+    case "shield":c={type:"rate",value:10};break;
+    default:c={type:"atk",value:10};
+  }
+  o.cost=c;
+  if(String(o.label).indexOf("⚠")<0)o.label=o.label+"\n⚠ "+_chCostText(c);
+  return o;
+}
+function _chGateSides(gt){
+  return [gt.left,gt.right].map(function(o){return o&&o.kind==="mystery"?o.real:o});
+}
+/* 人數收益再收緊，避免人數雪球輾壓壓力曲線：
+   30 人內全額，30~60 拿三成半，60 人以上拿一成半，上限 120 */
+SQUAD_MAX=120;
+_gain=function(cur,target){
+  var add=target-cur;if(add<=0)return Math.floor(target);
+  var n=cur,tiers=[[35,1],[70,0.45],[SQUAD_MAX,0.2]];
+  for(var i=0;i<tiers.length&&add>0;i++){
+    var top=tiers[i][0],rate=tiers[i][1];if(n>=top)continue;
+    var use=Math.min(add,(top-n)/rate);n+=use*rate;add-=use;
+  }
+  return Math.max(Math.floor(cur),Math.min(SQUAD_MAX,Math.round(n)));
+};
+/* --- 門生成：兩邊都附代價（神秘門的真身也附，穿過才知道） --- */
+var _chMakeGate=Q.prototype.makeGate;
+Q.prototype.makeGate=function(z,i){
+  var gt=_chMakeGate.call(this,z,i),self=this;
+  _chGateSides(gt).forEach(function(o){_chAssignCost(self,o)});
+  return gt;
+};
+var _chGateSub=Q.prototype.gateSub;
+Q.prototype.gateSub=function(o){
+  var base=_chGateSub.call(this,o);
+  if(!o||o.kind==="mystery"||!o.cost)return base;
+  if(o.cost.type==="squad"){
+    var sq=Math.floor(this.squad),after=sq;
+    if(o.kind==="add"||o.kind==="trade")after=_gain(sq,sq+o.value);
+    else if(o.kind==="mul")after=_gain(sq,Math.floor(sq*o.value));
+    var lost=Math.max(1,Math.floor(after*o.cost.value/100));
+    return base+"・扣後 "+Math.max(3,after-lost)+" 人";
+  }
+  return base+"・⚠"+_chCostText(o.cost).replace(" ","");
+};
+var _chApplyGate=Q.prototype.applyGate;
+Q.prototype.applyGate=function(o){
+  var real=o&&o.kind==="mystery"?o.real:o;
+  _chApplyGate.call(this,o);
+  if(!real||!real.cost)return;
+  var c=real.cost,msg="代價："+_chCostText(c);
+  if(c.type==="atk")this.atkMul*=1-c.value/100;
+  else if(c.type==="rate")this.rateMul=(this.rateMul||1)*(1-c.value/100);
+  else{
+    var before=Math.floor(this.squad);
+    var lost=Math.max(1,Math.floor(before*c.value/100));
+    this.squad=Math.max(3,before-lost);
+    msg="代價：隊員 -"+(before-Math.floor(this.squad))+" 人";
+  }
+  var sx=this.W/2+this.squadX*this.W*0.3;
+  this.addFloat(sx,this.H*0.52+68,msg,"#e83a2f",21);
+  this.pushHud();
+};
+/* --- 壓力曲線：關卡內漸強、無盡每 45 秒升一級 --- */
+Q.prototype.levelMul=function(){
+  var base=1+(this.level-1)*0.42;
+  var progress=h.endless?0:u(this.playerZ/Math.max(1,this.levelLength),0,1);
+  var tier=_chTier(this);
+  return base*diffOf().hp*(1+progress*0.3)*Math.pow(1.25,tier)*
+    (0.68+0.32*u((this._chTime||0)/35,0,1))*
+    (h.endless?1+this.playerZ/6000:1);
+};
+/* 波次小怪原本只吃三成血量成長，改為吃滿壓力（與怪群一致） */
+var _chSpawnOne=Q.prototype.spawnOne;
+Q.prototype.spawnOne=function(kind,x0,z,gold){
+  var before=this.zombies.length;
+  _chSpawnOne.call(this,kind,x0,z,gold);
+  var p=this.levelMul(),fix=(1+(p-1)*0.45)/(1+(p-1)*0.3);
+  for(var i=before;i<this.zombies.length;i++){
+    var zb=this.zombies[i];
+    if(!isFinite(zb.hp)){
+      /* 舊 spawnOne 只認普通/快速/大塊頭，新種類在此補正確血量 */
+      var baseHp={spitter:24,exploder:18,shield:45,elite:230}[zb.kind]||15;
+      zb.hp=zb.maxHp=baseHp*p*(0.85+Math.random()*0.3);
+      zb.shieldHp=zb.kind==="shield"?zb.hp*0.7:0;
+      zb.scale=zb.kind==="elite"?1.55:zb.kind==="shield"?1.2:
+        zb.kind==="exploder"?1.05:1.16;
+    }else{
+      zb.hp*=fix;zb.maxHp*=fix;if(zb.shieldHp)zb.shieldHp*=fix;
+    }
+  }
+};
+/* 預排怪群密度隨關卡/壓力/難度上升 */
+var _chSpawnHorde=Q.prototype.spawnHorde;
+Q.prototype.spawnHorde=function(z,count){
+  var scale=(1.0+Math.min(0.35,(this.level-1)*0.02)+_chTier(this)*0.07)*
+    _chDiffDensity();
+  _chSpawnHorde.call(this,z,Math.max(1,Math.round(count*scale)));
+};
+/* --- 波次：更密、更多種類、隨壓力加速 --- */
+Q.prototype.spawnWave=function(){
+  var now=this.time,tier=_chTier(this);
+  var gap=this.bossSpawned?3.2:
+    Math.max(0.95,2.35-(this.level-1)*0.05-tier*0.16)*
+    (h.difficulty==="hell"?0.84:h.difficulty==="hard"?0.92:1);
+  if(now-(this._lastWaveGameAt==null?-99:this._lastWaveGameAt)<gap)return;
+  if(!h.endless&&this.playerZ>this.levelLength-40)return;
+  var aliveNear=0;
+  for(var i=0;i<this.zombies.length;i++){var z=this.zombies[i];
+    if(z.state==="alive"&&z.z-this.playerZ<95)aliveNear++}
+  if(aliveNear>=Math.min(64,46+this.level+tier*3))return;
+  this._lastWaveGameAt=now;this._lastWaveAt=_now();
+  var t=this.rng,no=++this.waveNo,z0=this.playerZ+58;
+  var n=Math.min(32,
+    Math.round((8.5+this.level*0.5+t()*4+tier*3)*_chDiffDensity()),
+    Math.max(10,Math.floor(this.squad*0.5)));
+  var side=t()<0.5?-1:1,name,type;
+  if(no%7===0)type="gold";
+  else if(no%10===0&&(this.level>=3||tier>=2))type="elite";
+  else type=["rush","flank","snake","spitter","barrel","shield","exploder","tank"][(no-1)%8];
+  if(type==="tank"&&this.level<2)type="rush";
+  if(type==="shield"&&this.level<3&&tier<1)type="flank";
+  if(type==="exploder"&&this.level<2&&tier<1)type="rush";
+  if(type==="spitter"&&this.level<2&&tier<1)type="snake";
+  var a,b,c2,d2,e2,f2;
+  if(type==="rush"){name="衝鋒潮";
+    for(a=0;a<n;a++)this.spawnOne(a%3===0?"fast":"normal",side*0.35+(t()-0.5)*0.9,z0+t()*20)}
+  else if(type==="flank"){name="左右包夾";
+    for(b=0;b<n;b++)this.spawnOne(b%4===0?"fast":"normal",(b%2?0.68:-0.68)+(t()-0.5)*0.28,z0+t()*18)}
+  else if(type==="snake"){name="長蛇陣";
+    for(c2=0;c2<n;c2++)this.spawnOne(c2%5===0?"fast":"normal",Math.sin(c2*0.75)*0.68*side,z0+c2*2.6)}
+  else if(type==="spitter"){name="噴吐封路";
+    for(d2=0;d2<n;d2++)this.spawnOne(d2%3===0?"spitter":"normal",side*0.3+(t()-0.5)*1.0,z0+t()*18)}
+  else if(type==="barrel"){name="魔藥大釜派對";
+    for(e2=0;e2<n;e2++)this.spawnOne("normal",side*0.4+(t()-0.5)*0.6,z0+t()*16);
+    this.obstacles.push(this.makeObstacle(side*0.4,z0-4,"barrel"))}
+  else if(type==="shield"){name="護盾牆";
+    for(f2=0;f2<n;f2++)this.spawnOne(f2%4===0?"shield":"normal",(f2%2?0.45:-0.45)+(t()-0.5)*0.5,z0+t()*16)}
+  else if(type==="exploder"){name="爆裂突襲";
+    for(a=0;a<n;a++)this.spawnOne(a%3===0?"exploder":"fast",side*0.3+(t()-0.5)*0.9,z0+t()*18)}
+  else if(type==="tank"){name="大塊頭來了";
+    this.spawnOne("tank",side*0.25,z0+4);
+    if(this.level>=6||tier>=3)this.spawnOne("tank",-side*0.4,z0+10);
+    for(b=0;b<n-4;b++)this.spawnOne("normal",side*0.25+(t()-0.5)*0.95,z0+8+t()*14)}
+  else if(type==="elite"){name="⭐ 精英帶隊！";
+    this.spawnOne("elite",side*0.3,z0+6);
+    for(c2=0;c2<n-3;c2++)this.spawnOne(c2%3===0?"fast":"normal",(t()-0.5)*1.3,z0+t()*18)}
+  else{name="✨ 金幣殭屍！快打！";
+    for(d2=0;d2<7;d2++)this.spawnOne("fast",-0.66+d2*0.22,z0+t()*9,true)}
+  this.addFloat(this.W/2,this.H*0.3,"第 "+no+" 波・"+name,
+    type==="gold"||type==="elite"?"#ffc61a":"#ffffff",24);
+  var seen=false;
+  for(var j=this.floats.length-1;j>=0;j--){
+    var f=this.floats[j];
+    if(f.text&&f.text.indexOf("波・")>=0){
+      var special=f.text.indexOf("金幣殭屍")>=0||f.text.indexOf("大塊頭")>=0||
+        f.text.indexOf("精英")>=0;
+      if(seen||(!special&&(this.waveNo||0)%5!==0))this.floats.splice(j,1);
+      seen=true;
+    }
+  }
+};
+/* --- 漏怪結算：跨線必扣人，沒有免費穿越 --- */
+function _chLeakDamage(g,kind){
+  var base={normal:1,fast:1,spitter:1,exploder:2,shield:2,tank:3,elite:4}[kind]||1;
+  return base+Math.floor((g.level-1)/6)+Math.floor(_chTier(g)/3)+
+    (h.difficulty==="hell"?1:0);
+}
+var _chUpdateZombies=Q.prototype.updateZombies;
+Q.prototype.updateZombies=function(dt){
+  var contactWatch=[];
+  for(var i=0;i<this.zombies.length;i++){
+    var z0=this.zombies[i];
+    if(z0.state==="alive"&&(z0.kind==="elite"||z0.kind==="shield")&&
+        z0.z-this.playerZ<=4.2)contactWatch.push(z0);
+  }
+  _chUpdateZombies.call(this,dt);
+  if(this.mode!=="playing"||this.endTimer>=0)return;
+  var leakCount=0,leakDmg=0,contactExtra=0;
+  for(var w=0;w<contactWatch.length;w++){
+    var cw=contactWatch[w];
+    if(cw.state==="down"&&cw.hp>0)contactExtra+=cw.kind==="elite"?3:1;
+  }
+  for(var j=0;j<this.zombies.length;j++){
+    var z=this.zombies[j],rel=z.z-this.playerZ;
+    if(z.thief)continue;
+    if(z.state==="alive"&&rel<=0.8){
+      if(z.frozenT>0){ /* 被凍住的被小隊撞碎，不扣人，獎勵定身 */
+        z.state="down";z.timer=0;this.kills++;
+        var fp=this.project(z.x,1);
+        this.burst(fp.x,fp.y-30,"#bfe3f2",10,"star");
+        continue;
+      }
+      z.state="down";z.timer=0;
+      leakCount++;leakDmg+=_chLeakDamage(this,z.kind);
+      var p=this.project(z.x,1);
+      this.burst(p.x,p.y-30,"#e83a2f",12,"circle");
+    }
+  }
+  if(contactExtra>0)this.loseSquad(contactExtra,this.squadX);
+  if(leakCount>0){
+    /* 同一瞬間整排漏過去有扣人上限，不會一幀團滅 */
+    leakDmg=Math.min(leakDmg,Math.max(3,Math.ceil(this.squad*0.22)));
+    this.leaks=(this.leaks||0)+leakCount;
+    this.leakDamage=(this.leakDamage||0)+leakDmg;
+    this.combo=0;this.comboTimer=0;
+    this.charge=u(this.charge-Math.min(15,3*leakCount),0,100);
+    this.shake=Math.max(this.shake,6);
+    this.addFloat(this.W/2,this.H*0.44,
+      "💢 漏怪 ×"+leakCount+"！連殺中斷","#e83a2f",27);
+    this.loseSquad(leakDmg,this.squadX);
+    this.pushHud();
+  }
+};
+/* 擊殺獎勵隨壓力微升，無盡撐越久越值錢 */
+var _chKill=Q.prototype.killZombie;
+Q.prototype.killZombie=function(e,pow){
+  var alive=e.state==="alive";
+  _chKill.call(this,e,pow);
+  if(alive&&_chTier(this)>0)
+    this.runCoins=(this.runCoins||0)+_chTier(this)*0.15;
+  if(alive&&this.mode==="playing"&&this.endTimer<0){
+    this._chKillCount=(this._chKillCount||0)+1;
+    if(this._chKillCount%30===0&&this.squad<SQUAD_MAX){
+      var before=Math.floor(this.squad);
+      this.squad=_gain(this.squad,this.squad+1);
+      if(Math.floor(this.squad)>before)
+        this.addFloat(this.W/2+this.squadX*this.W*0.3,this.H*0.58,
+          "⭐ 擊殺回補 +1 人","#2f9e44",19);
+    }
+  }
+};
+/* --- 開局：重置挑戰狀態、第一扇門也附代價、開場密度提高 --- */
+var _chStart=Q.prototype.start;
+Q.prototype.start=function(level){
+  _chStart.call(this,level);
+  this.leaks=0;this.leakDamage=0;this._chTime=0;this._chKillCount=0;this._chTierShown=0;
+  var self=this;
+  if(this.gates.length&&this.gates[0].z===82){
+    this.gates[0].z=64;
+    if(this.gates[0].left.kind==="add"){this.gates[0].left.value=10;
+      this.gates[0].left.label="👥 +10 人"}
+  }
+  /* 異變補償：大軍/爆爆在新密度下過兇，給對應火力補償 */
+  if(_mut(this)==="horde")this.atkMul*=1.3;
+  if(_mut(this)==="boom")this.atkMul*=1.15;
+  this.gates.concat(_v9Queue.gates).forEach(function(gt){
+    _chGateSides(gt).forEach(function(o){_chAssignCost(self,o)});
+  });
+  for(var i=0;i<2;i++)
+    this.spawnOne(i%3===0?"fast":"normal",(this.rng()-0.5)*1.3,52+this.rng()*22);
+  this.addFloat(this.W/2,this.H*0.36,"⚠ 漏怪會扣人・門都有代價","#e83a2f",24);
+};
+/* --- 壓力升級公告＋狀態牌顯示壓力/漏怪 --- */
+var _chUpdate=Q.prototype.update;
+Q.prototype.update=function(dt){
+  _chUpdate.call(this,dt);
+  if(this.mode!=="playing")return;
+  this._chTime=(this._chTime||0)+dt;
+  var tier=_chTier(this);
+  if(h.endless&&tier>(this._chTierShown||0)){
+    this._chTierShown=tier;
+    this.addFloat(this.W/2,this.H*0.32,
+      "⚠ 無盡壓力 Lv."+tier+"・敵人更硬更密","#ff4b33",28);
+    this.sfx.gate(false);this.shake=Math.max(this.shake,5);
+  }
+  _chBadge(this);
+};
+function _chBadge(g){
+  _v5Badge();
+  var el=document.getElementById("hud-v5");if(!el)return;
+  var lines=[],m=g.mutator,e=g.ev;
+  if(m)lines.push(m.icon+" "+m.name);
+  if(h.endless)lines.push("♾️ 壓力 Lv."+_chTier(g));
+  if(g.leaks>0)lines.push("💢 漏怪 "+g.leaks+"・扣 "+g.leakDamage+" 人");
+  if(g.rage>0)lines.push("🔥 火力全開 "+Math.ceil(g.rage)+"s");
+  if(e&&e.k==="thief")lines.push("👑 小偷逃跑 "+Math.max(0,Math.ceil(e.t))+"s");
+  var text=lines.join("\n");
+  if(el._chT!==text){el._chT=text;el._t=text;
+    el.textContent=text;el.style.display=text?"block":"none"}
+}
+/* 漏怪預警：近身且不在小隊正前方的敵人頭上閃 ⚠，來得及移動攔截 */
+var _chDraw=Q.prototype.draw;
+Q.prototype.draw=function(){
+  _chDraw.call(this);
+  if(this.mode!=="playing")return;
+  var shown=0;
+  for(var i=0;i<this.zombies.length&&shown<12;i++){
+    var z=this.zombies[i],rel=z.z-this.playerZ;
+    if(z.state==="alive"&&!z.thief&&rel>0.8&&rel<16&&
+        Math.abs(z.x-this.squadX)>0.5){
+      var p=this.project(z.x,rel);
+      if(Math.floor(this.time*4)%2===0)
+        this.outlineText("⚠",p.x,p.y-92*p.s,Math.max(16,30*p.s),"#e83a2f");
+      shown++;
+    }
+  }
+};
+/* 檢查點記得漏怪與壓力時間 */
+var _chSave=_saveCheckpoint;_saveCheckpoint=function(){
+  _chSave();
+  try{var c=JSON.parse(localStorage.getItem(CKPT_KEY));if(!c)return;
+    c.leaks=x.leaks||0;c.leakDamage=x.leakDamage||0;c.chTime=x._chTime||0;
+    localStorage.setItem(CKPT_KEY,JSON.stringify(c))}catch(e){}
+};
+var _chForce=_forceCheckpoint;_forceCheckpoint=function(){
+  _chForce();
+  try{var c=JSON.parse(localStorage.getItem(CKPT_KEY));if(!c)return;
+    c.leaks=x.leaks||0;c.leakDamage=x.leakDamage||0;c.chTime=x._chTime||0;
+    localStorage.setItem(CKPT_KEY,JSON.stringify(c))}catch(e){}
+};
+var _chResume=_resumeCheckpoint;
+_resumeCheckpoint=function(c){
+  _chResume(c);
+  x.leaks=c.leaks||0;x.leakDamage=c.leakDamage||0;
+  x._chTime=c.chTime||0;x._chTierShown=_chTier(x);
+};
+
 })();
 
     </script>
