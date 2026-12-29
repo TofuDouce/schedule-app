@@ -3898,13 +3898,18 @@ function _v10ReleaseMeta(key,meta){
   if(!meta.atlas){try{meta.c.width=0;meta.c.height=0}catch(e){}}
   _v10Cache.delete(key);_v10CacheReleased++;
 }
-function _v10Evict(){
-  if(_v10CachePixels<=_v10CacheMaxPixels&&_v10Cache.size<=240)return;
+function _v10Evict(justAdded){
+  /* 電腦大視窗時，固定不清的背景/角色圖就超過上限，會把剛畫好的文字圖清掉
+     （寬高變 0，drawImage 報錯）。上限至少要比固定圖多留一塊空間，剛放入的不清 */
+  var pinnedPx=0;
+  _v10Cache.forEach(function(m){if(m.pinned)pinnedPx+=m.pixels||0});
+  var limit=Math.max(_v10CacheMaxPixels,pinnedPx+800000);
+  if(_v10CachePixels<=limit&&_v10Cache.size<=240)return;
   var entries=Array.from(_v10Cache.entries()).sort(function(a,b){
     return (a[1].lastUsed||0)-(b[1].lastUsed||0)});
   for(var i=0;i<entries.length;i++){
-    if(_v10CachePixels<=_v10CacheMaxPixels&&_v10Cache.size<=240)break;
-    if(entries[i][1].pinned)continue;
+    if(_v10CachePixels<=limit&&_v10Cache.size<=240)break;
+    if(entries[i][1].pinned||entries[i][0]===justAdded)continue;
     _v10ReleaseMeta(entries[i][0],entries[i][1]);_v10CacheEvicted++;
   }
 }
@@ -3915,7 +3920,7 @@ function _v10Put(key,canvas,opts){
     anchor:opts.anchor==null?canvas.height:opts.anchor,
     scale:opts.scale||1,pinned:!!opts.pinned,lastUsed:_now(),
     pixels:canvas.width*canvas.height};
-  _v10Cache.set(key,meta);_v10CachePixels+=meta.pixels;_v10Evict();
+  _v10Cache.set(key,meta);_v10CachePixels+=meta.pixels;_v10Evict(key);
   var prefix=key.indexOf("text:")===0?"text:":
     key.indexOf("particle:")===0?"particle:":null;
   if(prefix){
@@ -3967,7 +3972,7 @@ function _v10MakeCanvas(w,h){
   return c;
 }
 function _v10DrawInto(ctx,meta,dx,dy,dw,dh){
-  if(!meta)return;
+  if(!meta||!meta.c.width||!meta.c.height)return;
   if(meta.atlas)
     ctx.drawImage(meta.c,meta.sx,meta.sy,meta.w,meta.h,dx,dy,dw,dh);
   else ctx.drawImage(meta.c,dx,dy,dw,dh);
@@ -4436,8 +4441,11 @@ Q.prototype.drawGate=function(e,rel){
     if(rel<82&&os>0.20){
       var sub=this.gateSub?this.gateSub(item):"";
       if(sub){ctx.font="900 48px "+this.fontFamily;
-        var subSize=Math.min(u(24*os,11,24),width*0.82*48/Math.max(1,ctx.measureText(sub).width));
-        _v10DrawTextDirect(ctx,sub,cx,oy-height*(lines.length>1?0.15:0.25),"#ffffff",subSize)}
+        var parts=String(sub).split("・"),subSize=u(24*os,11,24);
+        for(var pi=0;pi<parts.length;pi++)subSize=Math.min(subSize,width*0.82*48/Math.max(1,ctx.measureText(parts[pi]).width));
+        var subY=lines.length>1?(parts.length>1?0.24:0.15):0.25;
+        for(var qi=0;qi<parts.length;qi++)
+          _v10DrawTextDirect(ctx,parts[qi],cx,oy-height*subY+qi*subSize*1.05,"#ffffff",subSize)}
     }
     ctx.globalAlpha=1;
   }
@@ -5493,6 +5501,8 @@ function _v5Badge(){
     card.parentNode.appendChild(el)}
   var lines=[],m=x.mutator,e=x.ev;
   if(m)lines.push(m.icon+" "+m.name);
+  if(h.endless)lines.push("♾️ 壓力 Lv."+_chTier(x));
+  if(x.leaks>0)lines.push("💢 漏怪 "+x.leaks+"・扣 "+x.leakDamage+" 人");
   if(x.rage>0)lines.push("🔥 火力全開 "+Math.ceil(x.rage)+"s");
   if(e&&e.k==="thief")lines.push("👑 小偷逃跑 "+Math.max(0,Math.ceil(e.t))+"s");
   var text=lines.join("\n"),top=card.offsetHeight?card.offsetTop+card.offsetHeight+9:card.offsetTop||86;
@@ -5650,14 +5660,15 @@ Q.prototype.applyGate=function(o){
 };
 /* --- 壓力曲線：關卡內漸強、無盡每 45 秒升一級 --- */
 Q.prototype.levelMul=function(){
-  var base=1+(this.level-1)*0.46;
+  /* 第 5 關以後每關血量只加 0.14（原本 0.46）：人數與攻擊有上限，血量也要跟著趨緩 */
+  var base=1+Math.min(this.level-1,4)*0.46+Math.max(0,this.level-5)*0.14;
   var progress=h.endless?0:u(this.playerZ/Math.max(1,this.levelLength),0,1);
   var tier=_chTier(this);
   /* 血量成長後段趨緩：攻擊有上限，敵人血量不能無上限指數；
      後期改由密度與漏怪扣人結束無盡，不是打不死的大塊頭 */
   var hpTier=tier<=6?tier:6+(tier-6)*0.55;
   return base*diffOf().hp*(1+progress*0.3)*Math.pow(1.25,hpTier)*
-    (0.68+0.32*u((this._chTime||0)/35,0,1))*
+    (0.5+0.5*u((this._chTime||0)/40,0,1))*
     (h.endless?1+this.playerZ/6000:1);
 };
 /* 波次小怪原本只吃三成血量成長，改為吃滿壓力（與怪群一致） */
@@ -5753,7 +5764,7 @@ Q.prototype.spawnWave=function(){
 /* --- 漏怪結算：跨線必扣人，沒有免費穿越 --- */
 function _chLeakDamage(g,kind){
   var base={normal:1,fast:1,spitter:1,exploder:2,shield:2,tank:3,elite:4}[kind]||1;
-  return base+Math.floor((g.level-1)/6)+Math.floor(_chTier(g)/3)+
+  return base+Math.floor((g.level-1)/12)+Math.floor(_chTier(g)/3)+
     (h.difficulty==="hell"?1:0);
 }
 var _chUpdateZombies=Q.prototype.updateZombies;
@@ -5790,7 +5801,7 @@ Q.prototype.updateZombies=function(dt){
   if(contactExtra>0)this.loseSquad(contactExtra,this.squadX);
   if(leakCount>0){
     /* 同一瞬間整排漏過去有扣人上限，不會一幀團滅 */
-    leakDmg=Math.min(leakDmg,Math.max(3,Math.ceil(this.squad*0.22)));
+    leakDmg=Math.min(leakDmg,Math.max(2,Math.ceil(this.squad*0.14)));
     this.leaks=(this.leaks||0)+leakCount;
     this.leakDamage=(this.leakDamage||0)+leakDmg;
     this.combo=0;this.comboTimer=0;
@@ -5863,19 +5874,7 @@ Q.prototype.update=function(dt){
   }
   _chBadge(this);
 };
-function _chBadge(g){
-  _v5Badge();
-  var el=document.getElementById("hud-v5");if(!el)return;
-  var lines=[],m=g.mutator,e=g.ev;
-  if(m)lines.push(m.icon+" "+m.name);
-  if(h.endless)lines.push("♾️ 壓力 Lv."+_chTier(g));
-  if(g.leaks>0)lines.push("💢 漏怪 "+g.leaks+"・扣 "+g.leakDamage+" 人");
-  if(g.rage>0)lines.push("🔥 火力全開 "+Math.ceil(g.rage)+"s");
-  if(e&&e.k==="thief")lines.push("👑 小偷逃跑 "+Math.max(0,Math.ceil(e.t))+"s");
-  var text=lines.join("\n");
-  if(el._chT!==text){el._chT=text;el._t=text;
-    el.textContent=text;el.style.display=text?"block":"none"}
-}
+function _chBadge(g){_v5Badge()}
 /* 漏怪預警：近身且不在小隊正前方的敵人頭上閃 ⚠，來得及移動攔截 */
 var _chDraw=Q.prototype.draw;
 Q.prototype.draw=function(){
