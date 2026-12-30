@@ -1800,8 +1800,8 @@ function P(e,s){let t=document.getElementById(e);if(t)t.addEventListener("click"
 }
 
 function R(){ft(),pt(),st(),H()}x=new Q(gt,J(),(e)=>{g=e,pt();
-  let thresholds=[30,80,150,250,400,600,900,1300,1800,2500];
-  if(v==="playing"&&mileIdx<thresholds.length&&e.kills>=thresholds[mileIdx]&&!cardChoices){
+  let thresholds=[120,450,1100,2400,4500];
+  if(v==="playing"&&mileIdx<thresholds.length&&e.kills>=thresholds[mileIdx]&&!cardChoices&&_cardReady()){
     mileIdx++;let pool=[...CARDS];cardChoices=[];
     for(let i=0;i<3;i++)cardChoices.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
     x.pause();v="paused";panel="cards";H();
@@ -6297,10 +6297,11 @@ Q.prototype.draw=function(){
 /* ===== 任務出擊：護送南瓜車・反攻城門（獨立入口，原本 20 關不變） ===== */
 var _misMode = null; /* null | "cart" | "gate" */
 var MIS = {
-  cart: { name: "護送南瓜車", icon: "🎃", off: 2, rule: "跟在車後面車會加速・打倒敵人集糖果，滿了暴衝" },
-  gate: { name: "反攻城門", icon: "🏰", off: 3, rule: "站到發光的鎖頭前會心一擊・左右砲塔可以打掉" }
+  cart: { name: "護送南瓜車", icon: "🎃", off: 2, rule: "車在你後面！擋住敵人，別讓牠們溜過去" },
+  gate: { name: "反攻城門", icon: "🏰", off: 3, rule: "三道城門，一道比一道難纏" }
 };
-var CART_LEN = 560, CART_AHEAD = 16, CANDY_MAX = 30, GATE_MARCH = 170, GATE_REL = 20;
+var CART_LEN = 560, CART_BACK = 7, CANDY_MAX = 30, GATE_MARCH = 170, GATE_REL = 20, STAGES = 3, STAGE_MIN = 26;
+var STAGE_NAME = ["外城門", "內城門", "王座之門"];
 
 function _misTitle(g) { return MIS[g.mis.k].icon + " 第 " + (Math.floor((g.level - 1) / 4) + 1) + " 章・" + MIS[g.mis.k].name; }
 function _misSay(g, text, color, size, y) { g.addFloat(g.W / 2, g.H * (y || 0.36), text, color || "#ffffff", size || 24); }
@@ -6322,17 +6323,18 @@ Q.prototype.start = function (level) {
   }
   if (_misMode === "cart") {
     var hp = 30 + chap * 4;
-    this.mis = { k: "cart", dist: 0, hp: hp, max: hp, x: 0, candy: 0, dash: 0, thiefCd: 6, nextWall: 0, warn: 0, hurt: 0, spd: 7 };
+    this.mis = { k: "cart", dist: 0, hp: hp, max: hp, x: 0, candy: 0, dash: 0, thiefCd: 6, warn: 0, hurt: 0, spd: 7, runners: [], lateWarn: 0 };
     this.levelLength = CART_LEN + 60;
+    this.squad += 12;
     [50, 105, 190, 245, 330, 385, 470].forEach(function (z, n) { door(z, n); });
     /* 擋路的路障：擺在南瓜車會經過的位置 */
     [135, 275, 420].forEach(function (d) {
-      var o = self.makeObstacle(_misCartX(d), d + CART_AHEAD + 5, "barrier");
+      var o = self.makeObstacle(_misCartX(d), d + 13, "barrier");
       o.mBlock = true;
       self.obstacles.push(o);
     });
   } else {
-    this.mis = { k: "gate", march: 0, up: false, weak: 1, weakCd: 4.5, waveCd: 3, kills: 0, flung: [], phase: 0, towers: [], frac: 1, crit: 0 };
+    this.mis = { k: "gate", up: false, stage: 0, weak: 1, weakCd: 4.5, waveCd: 3, kills: 0, flung: [], phase: 0, towers: [], frac: 1, crit: 0, budget: 0, rocks: [], rockCd: 4, beam: null, beamCd: 5, shieldT: 0, nextAt: 0, warn: 0 };
     this.levelLength = GATE_MARCH + 220;
     door(40, 0); door(80, 1); door(120, 2); door(155, 3);
   }
@@ -6353,140 +6355,191 @@ function _misHurtCart(g, n) {
   var m = g.mis;
   if (m.dash > 0 || g.endTimer >= 0) return;
   m.hp = Math.max(0, m.hp - n); m.hurt = 0.35;
-  var p = g.project(m.x, CART_AHEAD);
+  var p = g.project(m.x, -CART_BACK);
   g.burst(p.x, p.y - 30, "#ff9a3d", 10, "rect");
   g.addFloat(p.x, p.y - 96, "南瓜車 -" + n, "#e83a2f", 20);
   g.sfx.hurt();
   if (m.hp <= 0) { _misSay(g, "💥 南瓜車壞掉了…", "#e83a2f", 30); g.shake = 10; g.beginEnd(false); }
 }
 function _misCartStep(g, dt) {
-  var m = g.mis, i, z, o, cz;
+  var m = g.mis, i, z, o, d;
   if (m.hurt > 0) m.hurt -= dt;
-  cz = g.playerZ + CART_AHEAD;
   var block = null;
   for (i = 0; i < g.obstacles.length; i++) {
     o = g.obstacles[i];
-    if (o.mBlock && !o.dead && o.z - cz < 5 && o.z - cz > -3) block = o;
+    if (o.mBlock && !o.dead && o.z - g.playerZ < 9 && o.z - g.playerZ > -3) block = o;
   }
   m.block = block;
   var near = Math.abs(g.squadX - m.x) < 0.3;
-  if (m.dash > 0) { m.dash -= dt; m.spd = 26; if (block) { block.dead = true; var bp = g.project(block.x, block.z - g.playerZ); g.burst(bp.x, bp.y - 20, "#c9a86a", 24, "rect"); m.block = block = null; } }
-  else if (block) m.spd = 0;
+  if (m.dash > 0) {
+    m.dash -= dt; m.spd = 26;
+    if (block) { block.dead = true; var bp = g.project(block.x, block.z - g.playerZ); g.burst(bp.x, bp.y - 20, "#c9a86a", 24, "rect"); m.block = block = null; }
+  } else if (block) m.spd = 0;
   else m.spd = near ? 11 : 6.5;
-  if (block && !(m.warn > g.time)) { m.warn = g.time + 2.4; _misSay(g, "🚧 車被擋住！站到路障正前方打掉它", "#ffc61a", 19, 0.4); }
+  if (block && !(m.warn > g.time)) { m.warn = g.time + 2.4; _misSay(g, "🚧 路被擋住！站到路障正前方打掉它", "#ffc61a", 19, 0.3); }
   m.dist += m.spd * dt;
   m.x = block ? m.x : O(m.x, _misCartX(m.dist), 1 - Math.pow(0.05, dt));
-  cz = g.playerZ + CART_AHEAD;
-  for (i = 0; i < g.zombies.length; i++) {
-    z = g.zombies[i];
-    if (z.state !== "alive") continue;
-    var d = z.z - cz;
-    if (m.dash > 0) {
-      if (d > -12 && d < 14 && Math.abs(z.x - m.x) < 0.65) g.killZombie(z, 2);
-      continue;
+  if (m.dash > 0)
+    for (i = 0; i < g.zombies.length; i++) {
+      z = g.zombies[i]; d = z.z - g.playerZ;
+      if (z.state === "alive" && d < 16 && Math.abs(z.x - m.x) < 0.65) g.killZombie(z, 2);
     }
-    if (z.toCart) {
-      /* 偷車賊鎖定南瓜車：不管車跑多快都追著咬 */
-      if (!(z.frozenT > 0)) {
-        z.cd -= dt * (z.slowT > 0 ? 2.5 : 5.2);
-        z.x += u(m.x - z.x, -1, 1) * dt * 0.5;
-      }
-      z.z = cz + z.cd; d = z.cd;
-      if (d <= 0.8) {
-        if (Math.abs(z.x - m.x) < 0.3) { z.state = "down"; z.timer = 0; _misHurtCart(g, 2); }
-        else z.cd = 0.8;
-      }
-      continue;
-    }
-    if (d < 1.2 && d > -1.8 && Math.abs(z.x - m.x) < 0.24 && !(z.frozenT > 0)) {
-      z.state = "down"; z.timer = 0;
-      _misHurtCart(g, { exploder: 3, tank: 4, elite: 5, shield: 2 }[z.kind] || 1);
+  /* 溜過隊伍的敵人：往後衝向南瓜車 */
+  for (i = m.runners.length - 1; i >= 0; i--) {
+    var r = m.runners[i]; z = r.z;
+    if (!(z.frozenT > 0)) { r.d -= dt * 7.5; z.x += u(m.x - z.x, -1, 1) * dt * 1.1; }
+    else z.frozenT -= dt;
+    z.z = g.playerZ + r.d; z.wob += dt * 8;
+    var body = r.d < 1.5 && r.d > -CART_BACK + 3 && Math.abs(z.x - g.squadX) < 0.3;
+    if (m.dash > 0 || body) { g.killZombie(z, 1.6); m.runners.splice(i, 1); continue; }
+    if (r.d <= -CART_BACK + 1.6) {
+      m.runners.splice(i, 1);
+      if (Math.abs(z.x - m.x) < 0.45) _misHurtCart(g, { exploder: 3, tank: 4, elite: 5, shield: 3 }[z.kind] || 2);
     }
   }
   if (m.dash <= 0) {
     m.thiefCd -= dt;
     if (m.thiefCd <= 0 && m.dist < CART_LEN - 50) {
-      m.thiefCd = 3.6;
+      m.thiefCd = 4;
       var side = (m.side = -(m.side || (g.rng() < 0.5 ? 1 : -1))), n0 = g.zombies.length;
-      var count = 4 + Math.floor((g.level - 2) / 8);
-      for (i = 0; i < count; i++) g.spawnOne(i === 3 ? "tank" : "fast", side * (0.95 - (i % 3) * 0.04), cz + 12 + i * 2);
+      var count = 3 + Math.floor((g.level - 2) / 8);
+      for (i = 0; i < count; i++) g.spawnOne("fast", side * (0.95 - (i % 3) * 0.05), g.playerZ + 26 + i * 2.5);
       for (i = n0; i < g.zombies.length; i++) {
         var th = g.zombies[i];
-        th.toCart = true; th.cd = th.z - cz; th.scale *= 1.1;
-        th.hp = th.maxHp = th.maxHp * 6.5;
+        th.toCart = true; th.lane = th.x; th.hp = th.maxHp = th.maxHp * 6; th.born = g.time;
       }
-      _misSay(g, side < 0 ? "◀ 偷南瓜的從左邊來了！" : "偷南瓜的從右邊來了！ ▶", "#ff9a3d", 22, 0.23);
+      _misSay(g, side < 0 ? "◀ 左邊！別讓偷車賊溜過去" : "右邊！別讓偷車賊溜過去 ▶", "#ff9a3d", 22, 0.23);
     }
   }
   if (m.candy >= CANDY_MAX && m.dash <= 0) _misDash(g);
   if (m.dist >= CART_LEN && g.endTimer < 0) { _misSay(g, "🎃 南瓜車送到了！", "#ffc61a", 32); g.beginEnd(true); }
 }
+/* 在敵人抵達隊伍前先分流：沒被隊伍擋到的就變成「溜過去的」 */
+function _misSplit(g) {
+  var m = g.mis, i, z;
+  for (i = g.zombies.length - 1; i >= 0; i--) {
+    z = g.zombies[i];
+    if (z.state !== "alive") continue;
+    if (z.toCart) z.x = z.lane;
+    var d = z.z - g.playerZ;
+    if (z.toCart && d <= 1.8 && d > -3 && Math.abs(z.x - g.squadX) <= 0.4) { g.killZombie(z, 1.6); continue; }
+    if (d <= 1.8 && d > -3 && Math.abs(z.x - g.squadX) > 0.4) {
+      g.zombies.splice(i, 1);
+      m.runners.push({ z: z, d: d });
+      if (!(m.lateWarn > g.time)) { m.lateWarn = g.time + 4; _misSay(g, "⚠ 溜到後面了！移過去用身體擋", "#ff6b6b", 18, 0.42); }
+    }
+  }
+}
 
 /* ---------- 城門 ---------- */
 var WEAK_X = [-0.55, 0, 0.55];
-function _misRaiseGate(g) {
+function _misProp(g, x0, z, hp, crystal) {
+  var o = g.makeObstacle(x0, z, "barrel");
+  o.kind = "tower"; o.crystal = crystal; o.w = 0.1; o.hp = o.maxHp = Math.max(1, Math.round(hp)); o.cd = 3.5; o.tele = null;
+  g.obstacles.push(o);
+  return o;
+}
+function _misCrystals(g) {
   var m = g.mis;
-  var shooters = u(g.squad, 12, 60), st = wStats(g.weaponIdx, g.atkMul, g.rateMul, g.critBonus, g.pierceBonus);
-  var hp = Math.round(st.dpsOne * shooters * 34 + 900 * g.levelMul());
-  m.up = true;
+  [-0.68, 0, 0.68].forEach(function (cx) { m.towers.push(_misProp(g, cx, g.boss.z - 2, g.boss.maxHp * 0.045, true)); });
+  _misSay(g, "🔮 結界啟動！站到水晶前面打碎它", "#d9a6ff", 20, 0.27);
+  g.sfx.gate(false);
+}
+function _misRaiseGate(g) {
+  var m = g.mis, st = wStats(g.weaponIdx, g.atkMul, g.rateMul, g.critBonus, g.pierceBonus);
+  var hp = Math.round(st.dpsOne * u(g.squad, 25, 75) * [30, 24, 34][m.stage] + 1500 * g.levelMul());
+  m.up = true; m.frac = 1; m.phase = 0; m.budget = 0; m.rocks = []; m.beam = null; m.waveCd = 1.5; m.rockCd = 4; m.beamCd = 4.5; m.shieldT = 0;
+  m.towers.forEach(function (t) { t.dead = true; });
+  m.towers = [];
   g.bossSpawned = true;
-  g.boss = { isGate: true, x: 0, z: g.playerZ + 62, hp: hp, maxHp: hp, shieldHp: 0, wob: 0, state: "approach", timer: 0, atkCd: 9, spawnCd: 9, skillCd: 9, skillIdx: 0, flash: 0, scale: 3 };
-  [-0.82, 0.82].forEach(function (tx, i) {
-    var o = g.makeObstacle(tx, g.playerZ + 62, "barrel");
-    o.kind = "tower"; o.w = 0.1; o.hp = o.maxHp = Math.round(hp * 0.09); o.cd = 3.5 + i * 2.2; o.tele = null;
-    g.obstacles.push(o); m.towers.push(o);
-  });
-  _misSay(g, "🏰 城門到了！換我們進攻！", "#ffc61a", 30, 0.27);
+  g.boss = { isGate: true, x: 0, z: g.playerZ + 58, hp: hp, maxHp: hp, shieldHp: 0, wob: 0, state: "approach", timer: 0, atkCd: 9, spawnCd: 9, skillCd: 9, skillIdx: 0, flash: 0, scale: 3 };
+  if (m.stage === 0) [-0.82, 0.82].forEach(function (tx, i) { var o = _misProp(g, tx, g.boss.z - 2, hp * 0.08, false); o.cd = 3 + i * 2.2; m.towers.push(o); });
+  if (m.stage === 1) _misCrystals(g);
+  _misSay(g, "🏰 第 " + (m.stage + 1) + " 道：" + STAGE_NAME[m.stage], "#ffc61a", 30, 0.2);
   g.shake = 8; g.sfx.explosion(true);
 }
-function _misSortie(g, n) {
-  var i;
-  for (i = 0; i < n; i++) g.spawnOne("tank", (i - (n - 1) / 2) * 0.55, g.boss.z - 2);
-  _misSay(g, "💢 城門生氣了！大塊頭衝出來", "#ff4b33", 24, 0.3);
-  g.shake = 9; g.sfx.explosion(true);
+function _misShielded(m) {
+  if (m.stage !== 1) return false;
+  for (var i = 0; i < m.towers.length; i++) if (!m.towers[i].dead) return true;
+  return false;
+}
+function _misSpawn(g, n, tanks) {
+  var i, z = g.boss.z - 2;
+  for (i = 0; i < n; i++) g.spawnOne(i % 4 === 3 ? "fast" : "normal", (g.rng() - 0.5) * 1.3, z - g.rng() * 3);
+  for (i = 0; i < tanks; i++) g.spawnOne("tank", (i - (tanks - 1) / 2) * 0.55, z);
+}
+function _misBoom(g, x0, frac) {
+  var p = g.project(x0, 1);
+  g.burst(p.x, p.y - 20, "#ff7a45", 24, "circle"); g.shake = Math.max(g.shake, 7); g.sfx.explosion(false);
+  return Math.max(2, Math.round(g.squad * frac));
 }
 function _misGateStep(g, dt) {
   var m = g.mis, i, o, b = g.boss;
-  if (!m.up) { if (g.playerZ >= GATE_MARCH) _misRaiseGate(g); return; }
+  if (!m.up) { if (g.playerZ >= m.nextAt + (m.stage ? 0 : GATE_MARCH)) _misRaiseGate(g); return; }
   if (!b || b.state === "dying") return;
   var rel = b.z - g.playerZ;
   m.frac = u(b.hp / b.maxHp, 0, 1);
   if (m.crit > 0) m.crit -= dt;
-  for (i = 0; i < m.towers.length; i++) m.towers[i].z = b.z - 1;
+  for (i = 0; i < m.towers.length; i++) m.towers[i].z = b.z - (m.towers[i].crystal ? 2 : 1);
   if (rel > GATE_REL + 0.5) return;
+  /* 每道門至少要打一段時間：傷害有每秒上限 */
+  m.budget = Math.min(m.budget + (b.maxHp / STAGE_MIN) * dt, (b.maxHp / STAGE_MIN) * 1.5);
   m.weakCd -= dt;
   if (m.weakCd <= 0) { m.weakCd = 4.5; m.weak = (m.weak + 1 + Math.floor(Math.random() * 2)) % 3; }
-  if (g.endTimer >= 0) return;
-  if (!(b.frozenT > 0)) {
-    m.waveCd -= dt;
-    if (m.waveCd <= 0) {
-      var alive = 0;
-      for (i = 0; i < g.zombies.length; i++) if (g.zombies[i].state === "alive") alive++;
-      m.waveCd = 3.4;
-      if (alive < 26) {
-        var n = Math.min(10, 4 + Math.floor(g.level / 4) + Math.floor((1 - m.frac) * 3));
-        for (i = 0; i < n; i++) g.spawnOne(i % 4 === 3 ? "fast" : "normal", (g.rng() - 0.5) * 1.3, b.z - 2 - g.rng() * 3);
-      }
-    }
+  if (g.endTimer >= 0 || b.frozenT > 0) return;
+  var rage = m.stage === 2 && m.frac < 0.3;
+  m.waveCd -= dt;
+  if (m.waveCd <= 0) {
+    var alive = 0;
+    for (i = 0; i < g.zombies.length; i++) if (g.zombies[i].state === "alive") alive++;
+    m.waveCd = rage ? 2.8 : 3.6;
+    if (alive < 24) _misSpawn(g, Math.min(9, 3 + Math.floor(g.level / 5) + m.stage), 0);
+  }
+  if (m.stage === 0) {
+    /* 砲塔丟炸彈 */
     for (i = 0; i < m.towers.length; i++) {
       o = m.towers[i];
       if (o.dead) continue;
       if (o.tele) {
         o.tele.t -= dt;
-        if (o.tele.t <= 0) {
-          var p = g.project(o.tele.x, 2);
-          g.burst(p.x, p.y - 20, "#ff7a45", 24, "circle"); g.shake = Math.max(g.shake, 6); g.sfx.explosion(false);
-          if (Math.abs(g.squadX - o.tele.x) < 0.3) g.loseSquad(Math.max(2, Math.round(g.squad * 0.09)), g.squadX);
-          o.tele = null;
-        }
-      } else {
-        o.cd -= dt;
-        if (o.cd <= 0) { o.cd = 4.2; o.tele = { x: u(g.squadX, -0.7, 0.7), t: 1.25 }; g.sfx.gate(false); }
-      }
+        if (o.tele.t <= 0) { var lost = _misBoom(g, o.tele.x, 0.08); if (Math.abs(g.squadX - o.tele.x) < 0.3) g.loseSquad(lost, g.squadX); o.tele = null; }
+      } else if ((o.cd -= dt) <= 0) { o.cd = 4.2; o.tele = { x: u(g.squadX, -0.7, 0.7), t: 1.25 }; }
     }
+  } else if (m.stage === 1) {
+    /* 結界碎掉後 12 秒會重新長出來；城牆不斷滾下大石頭 */
+    if (!_misShielded(m)) {
+      if (m.shieldT <= 0) { m.shieldT = 12; _misSay(g, "✨ 結界破了！快打城門", "#ffc61a", 24, 0.27); }
+      else if ((m.shieldT -= dt) <= 0) { m.towers = []; _misCrystals(g); }
+    }
+    m.rockCd -= dt;
+    if (m.rockCd <= 0) { m.rockCd = 3.2; m.rocks.push({ x: u(g.squadX + (g.rng() - 0.5) * 0.5, -0.75, 0.75), rel: GATE_REL, hit: false }); }
+  } else {
+    /* 城主雷射：三條路封兩條 */
+    if (m.beam) {
+      m.beam.t -= dt;
+      if (m.beam.t <= 0 && !m.beam.fired) {
+        m.beam.fired = true;
+        var mine = g.squadX < -0.27 ? 0 : g.squadX > 0.27 ? 2 : 1;
+        m.beam.lanes.forEach(function (l) { _misBoom(g, WEAK_X[l], 0); });
+        if (mine !== m.beam.safe) g.loseSquad(Math.max(3, Math.round(g.squad * 0.12)), g.squadX);
+        else _misSay(g, "閃得漂亮！", "#2f9e44", 24, 0.4);
+      }
+      if (m.beam.t <= -0.35) m.beam = null;
+    } else if ((m.beamCd -= dt) <= 0) {
+      m.beamCd = rage ? 3.8 : 6;
+      var safe = Math.floor(g.rng() * 3);
+      m.beam = { safe: safe, lanes: [0, 1, 2].filter(function (l) { return l !== safe; }), t: 1.5, fired: false };
+      _misSay(g, "👑 城主要放雷射了！躲到沒紅色的那條", "#ff6b6b", 19, 0.3);
+    }
+    if (m.phase === 0 && m.frac < 0.66) { m.phase = 1; _misSpawn(g, 4, 1); _misSay(g, "💢 城主叫大塊頭出來了", "#ff4b33", 24, 0.3); }
+    if (m.phase === 1 && m.frac < 0.3) { m.phase = 2; _misSpawn(g, 4, 2); _misSay(g, "🔥 城主暴怒！！", "#ff4b33", 34, 0.3); g.shake = 12; }
   }
-  if (m.phase === 0 && m.frac < 0.66) { m.phase = 1; _misSortie(g, 1); }
-  if (m.phase === 1 && m.frac < 0.33) { m.phase = 2; _misSortie(g, 2); }
+  for (i = m.rocks.length - 1; i >= 0; i--) {
+    var k = m.rocks[i];
+    k.rel -= dt * 13;
+    if (!k.hit && k.rel <= 1) { k.hit = true; if (Math.abs(g.squadX - k.x) < 0.3) g.loseSquad(_misBoom(g, k.x, 0.08), g.squadX); }
+    if (k.rel < -4) m.rocks.splice(i, 1);
+  }
   for (i = m.flung.length - 1; i >= 0; i--) {
     var f = m.flung[i];
     f.k += dt / 0.75;
@@ -6494,9 +6547,8 @@ function _misGateStep(g, dt) {
     m.flung.splice(i, 1);
     var hit = g.project(f.to, rel);
     g.burst(hit.x, hit.y - 70 * hit.s, "#ffc61a", 26, "star"); g.shake = Math.max(g.shake, 6); g.sfx.explosion(false);
-    var dmg = b.maxHp * 0.035;
-    g.addFloat(hit.x, hit.y - 110 * hit.s, "咚！-" + Math.round(dmg), "#ffc61a", 22);
-    g.damageTarget(b, dmg);
+    g.damageTarget(b, b.maxHp * 0.035);
+    g.addFloat(hit.x, hit.y - 110 * hit.s, _misShielded(m) ? "被結界彈開！" : "咚！", "#ffc61a", 22);
   }
 }
 
@@ -6505,7 +6557,9 @@ Q.prototype.update = function (dt) {
   var m = this.mis;
   if (!m) return _misUpdate.call(this, dt);
   var z0 = this.playerZ;
+  if (m.k === "cart" && this.mode === "playing" && this.endTimer < 0) _misSplit(this);
   _misUpdate.call(this, dt);
+  if (m.k === "cart") this.zombies.forEach(function (z) { if (z.toCart && z.state === "alive") z.x = z.lane; });
   if (this.endTimer >= 0 || !this.mis) return;
   var spd;
   if (m.k === "cart") spd = m.spd;
@@ -6525,15 +6579,25 @@ Q.prototype.updateBoss = function (dt) {
   b.x = 0;
   if (b.state === "dying") {
     b.timer += dt;
+    var m = this.mis, last = m.stage >= STAGES - 1;
     if (!b.boom) {
       b.boom = true;
       var self = this;
       this.floats = this.floats.filter(function (f) { return f.text !== "Boss 擊倒！"; });
-      _misSay(this, "🎉 城門攻破！", "#ffc61a", 38, 0.3);
+      _misSay(this, last ? "🎉 城堡攻下來了！" : "🎉 " + STAGE_NAME[m.stage] + "攻破！衝進去！", "#ffc61a", last ? 38 : 28, 0.3);
+      m.rocks = []; m.beam = null; m.flung = [];
       this.zombies.forEach(function (z) { if (z.state === "alive") self.killZombie(z, 2); });
       this.mis.towers.forEach(function (t) { t.dead = true; });
     }
-    if (b.timer > 1.2 && this.endTimer < 0) this.beginEnd(true);
+    if (b.timer > 1.2 && this.endTimer < 0) {
+      if (last) this.beginEnd(true);
+      else {
+        /* 穿過破門：路上一扇魔法門，走到底是下一道城門 */
+        m.stage++; m.up = false; m.nextAt = this.playerZ + 52; m.towers = [];
+        this.boss = null;
+        this.gates.push(this.makeGate(this.playerZ + 34, 1));
+      }
+    }
     return;
   }
   if (b.state === "approach" && b.z - this.playerZ <= GATE_REL + 0.5) b.state = "fight";
@@ -6542,12 +6606,24 @@ Q.prototype.updateBoss = function (dt) {
 var _misDamage = Q.prototype.damageTarget;
 Q.prototype.damageTarget = function (t, dmg, bt) {
   var m = this.mis;
+  /* 偷車賊穿著護甲：光靠射擊要 4 秒才打得倒，得用身體去擋 */
+  if (t && t.toCart && t.born != null) {
+    dmg = Math.min(dmg, t.hp - t.maxHp * Math.max(0, 1 - (this.time - t.born) / 4));
+    if (dmg <= 0) return;
+  }
   if (m && m.k === "gate" && t && t.isGate && t.state !== "dying") {
     if (t.state === "approach") return;
+    if (_misShielded(m)) {
+      if (!(m.warn > this.time)) { m.warn = this.time + 2; var sp = this.project(0, t.z - this.playerZ); this.addFloat(sp.x, sp.y - 60, "結界擋住了！", "#d9a6ff", 20); }
+      return;
+    }
     if (bt && Math.abs(this.squadX - WEAK_X[m.weak]) < 0.24) {
       dmg *= 2.2;
       if (!(m.crit > 0)) { m.crit = 0.7; var p = this.project(WEAK_X[m.weak], t.z - this.playerZ); this.addFloat(p.x, p.y - 90 * p.s, "會心！", "#ffe45e", 24); }
     }
+    dmg = Math.min(dmg, m.budget);
+    if (dmg <= 0) return;
+    m.budget -= dmg;
   }
   return _misDamage.call(this, t, dmg, bt);
 };
@@ -6577,7 +6653,7 @@ Q.prototype.killZombie = function (e, pow) {
   if (!m || !alive || this.endTimer >= 0) return;
   if (m.k === "cart") { if (m.dash <= 0) m.candy = Math.min(CANDY_MAX, m.candy + 1); }
   else if (m.up && this.boss && this.boss.state === "fight") {
-    if (++m.kills % 10 === 0) {
+    if (++m.kills % 12 === 0) {
       m.flung.push({ k: 0, from: this.squadX, to: (Math.random() - 0.5) * 0.9, hero: h.hero || "pig" });
       _misSay(this, "投石機！飛吧～", "#ff8fab", 20, 0.6);
     }
@@ -6595,7 +6671,7 @@ function _misOval(c, x0, y0, rx, ry, fill) {
   c.fillStyle = fill; c.fill(); c.stroke();
 }
 function _misDrawCart(g) {
-  var m = g.mis, c = g.ctx, p = g.project(m.x, CART_AHEAD), k = p.s * 1.5;
+  var m = g.mis, c = g.ctx, p = g.project(m.x, -CART_BACK), k = p.s * 0.85;
   var bob = m.spd ? Math.sin(g.time * 14) * 2 : 0;
   var sx = m.hurt > 0 ? Math.sin(g.time * 70) * 4 : 0;
   c.save();
@@ -6625,11 +6701,11 @@ function _misDrawCart(g) {
   });
   _misOval(c, 62, -52, 8, 10, "#ffe45e");
   c.restore();
-  var top = p.y - 118 * k + bob;
-  _misBar(c, p.x, top, 84, 9, m.hp / m.max, m.hp / m.max > 0.35 ? "#7ac74f" : "#e83a2f");
-  _misBar(c, p.x, top + 12, 84, 6, m.dash > 0 ? m.dash / 2.6 : m.candy / CANDY_MAX, "#ff6b9d");
-  g.outlineText("🍬", p.x - 52, top + 14, 13, "#ffffff");
-  if (m.dash <= 0 && !m.block && Math.abs(g.squadX - m.x) < 0.3) g.outlineText("加速中 ››", p.x, top - 9, 13, "#7ae0ff");
+  var top = p.y + 12;
+  _misBar(c, p.x, top, 90, 9, m.hp / m.max, m.hp / m.max > 0.35 ? "#7ac74f" : "#e83a2f");
+  _misBar(c, p.x, top + 12, 90, 6, m.dash > 0 ? m.dash / 2.6 : m.candy / CANDY_MAX, "#ff6b9d");
+  g.outlineText("🍬", p.x - 56, top + 14, 13, "#ffffff");
+  if (m.dash <= 0 && !m.block && Math.abs(g.squadX - m.x) < 0.3) g.outlineText("加速中 ››", p.x + 82, top + 12, 13, "#7ae0ff");
 }
 function _misDrawGate(g, rel) {
   var b = g.boss, m = g.mis, c = g.ctx;
@@ -6641,12 +6717,13 @@ function _misDrawGate(g, rel) {
   c.translate(cx + (sink ? Math.sin(g.time * 60) * 6 : b.flash > 0 ? Math.sin(g.time * 55) * 1.5 : 0), base + sink * H0 * 0.7);
   c.globalAlpha = 1 - sink * 0.8;
   c.lineWidth = 3; c.strokeStyle = "#1d2b4f"; c.lineJoin = "round";
+  var wall = ["#b9a7c9", "#9fbfd6", "#c98f8f"][m.stage], brick = ["#a793ba", "#86a9c4", "#b47575"][m.stage];
   function box(x0, y0, ww, hh, fill) { c.fillStyle = fill; c.fillRect(x0, y0, ww, hh); c.strokeRect(x0, y0, ww, hh); }
   var i, j;
-  box(-w0 / 2, -H0 * 0.72, w0, H0 * 0.72, "#b9a7c9");
-  for (i = 0; i < 8; i++) box(-w0 / 2 + i * w0 / 8 + 2, -H0 * 0.84, w0 / 8 - 5, H0 * 0.12, "#b9a7c9");
+  box(-w0 / 2, -H0 * 0.72, w0, H0 * 0.72, wall);
+  for (i = 0; i < 8; i++) box(-w0 / 2 + i * w0 / 8 + 2, -H0 * 0.84, w0 / 8 - 5, H0 * 0.12, wall);
   c.lineWidth = 1.5;
-  for (j = 1; j < 5; j++) for (i = 0; i < 7; i++) box(-w0 / 2 + i * w0 / 7 + (j % 2) * w0 / 20 + 3, -H0 * 0.72 + j * H0 * 0.12, w0 / 16, H0 * 0.055, "#a793ba");
+  for (j = 1; j < 5; j++) for (i = 0; i < 7; i++) box(-w0 / 2 + i * w0 / 7 + (j % 2) * w0 / 20 + 3, -H0 * 0.72 + j * H0 * 0.12, w0 / 16, H0 * 0.055, brick);
   c.lineWidth = 3.5;
   var dw = w0 * 0.34;
   c.beginPath(); c.moveTo(-dw, 0); c.lineTo(-dw, -H0 * 0.34); c.quadraticCurveTo(0, -H0 * 0.78, dw, -H0 * 0.34); c.lineTo(dw, 0); c.closePath();
@@ -6666,8 +6743,21 @@ function _misDrawGate(g, rel) {
   c.restore();
   if (b.state === "dying") return;
   _misBar(c, cx, base - H0 - 16, Math.min(220, w0), 11, m.frac, "#e83a2f");
-  g.outlineText("城門 " + fmtN(Math.ceil(b.hp)), cx, base - H0 - 27, 14, "#ffffff");
-  if (b.state !== "fight") return;
+  g.outlineText(STAGE_NAME[m.stage] + " " + fmtN(Math.ceil(b.hp)), cx, base - H0 - 27, 14, "#ffffff");
+  if (_misShielded(m)) {
+    c.save(); c.beginPath(); c.ellipse(cx, base - H0 * 0.35, w0 * 0.58, H0 * 0.75, 0, Math.PI, 0); c.closePath();
+    c.fillStyle = "rgba(190,130,255," + (0.28 + Math.sin(g.time * 5) * 0.08) + ")"; c.fill();
+    c.lineWidth = 3; c.strokeStyle = "#d9a6ff"; c.stroke(); c.restore();
+  }
+  if (m.stage === 2) {
+    var ly0 = base - H0 * 0.9 + Math.sin(g.time * 3) * 3, ang = m.frac < 0.3;
+    c.save(); c.lineWidth = 3; c.strokeStyle = "#1d2b4f";
+    _misOval(c, cx, ly0, 22, 20, ang ? "#ff6b4a" : "#8fce6a");
+    c.fillStyle = "#ffc61a"; c.beginPath(); c.moveTo(cx - 16, ly0 - 14); c.lineTo(cx - 18, ly0 - 34); c.lineTo(cx - 7, ly0 - 24); c.lineTo(cx, ly0 - 38); c.lineTo(cx + 7, ly0 - 24); c.lineTo(cx + 18, ly0 - 34); c.lineTo(cx + 16, ly0 - 14); c.closePath(); c.fill(); c.stroke();
+    _misOval(c, cx - 8, ly0 - 2, 4, ang ? 3 : 5, "#1d2b4f"); _misOval(c, cx + 8, ly0 - 2, 4, ang ? 3 : 5, "#1d2b4f");
+    c.beginPath(); c.moveTo(cx - 9, ly0 + 11); c.quadraticCurveTo(cx, ly0 + (ang ? 4 : 17), cx + 9, ly0 + 11); c.stroke(); c.restore();
+  }
+  if (b.state !== "fight" || _misShielded(m)) return;
   var wp = g.project(WEAK_X[m.weak], rel), on = Math.abs(g.squadX - WEAK_X[m.weak]) < 0.24;
   var r = 15 + Math.sin(g.time * 9) * 3, ly = base - H0 * 0.24;
   c.beginPath(); c.arc(wp.x, ly, r, 0, Math.PI * 2);
@@ -6677,6 +6767,14 @@ function _misDrawGate(g, rel) {
 }
 function _misDrawTower(g, o, rel) {
   var c = g.ctx, p = g.project(o.x * 1.06, rel), k = p.s * 1.5;
+  if (o.crystal) {
+    var cy = p.y - 26 * k + Math.sin(g.time * 4 + o.x * 5) * 4;
+    c.save(); c.translate(p.x, cy); c.scale(k, k); c.lineWidth = 3; c.strokeStyle = "#1d2b4f";
+    c.fillStyle = "#d9a6ff"; c.beginPath(); c.moveTo(0, -30); c.lineTo(17, 0); c.lineTo(0, 30); c.lineTo(-17, 0); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(0, -30); c.lineTo(0, 30); c.moveTo(-17, 0); c.lineTo(17, 0); c.stroke(); c.restore();
+    _misBar(c, p.x, cy - 40 * k, 40, 6, o.hp / o.maxHp, "#d9a6ff");
+    return;
+  }
   c.save(); c.translate(p.x, p.y); c.scale(k, k);
   c.lineWidth = 3; c.strokeStyle = "#1d2b4f";
   c.fillStyle = "#8f7ba8"; c.fillRect(-20, -82, 40, 82); c.strokeRect(-20, -82, 40, 82);
@@ -6687,7 +6785,6 @@ function _misDrawTower(g, o, rel) {
 }
 var _misDrawObstacle = Q.prototype.drawObstacle;
 Q.prototype.drawObstacle = function (e, rel) {
-  _misCartDue(this, rel);
   if (e.kind === "tower") { if (!e.dead) _misDrawTower(this, e, rel); return; }
   return _misDrawObstacle.call(this, e, rel);
 };
@@ -6696,22 +6793,29 @@ Q.prototype.drawBoss = function (rel) {
   if (this.boss && this.boss.isGate) return _misDrawGate(this, rel);
   return _misDrawBoss.call(this, rel);
 };
-/* 南瓜車依遠近插進繪製順序 */
-function _misCartDue(g, rel) {
-  if (g.mis && g.mis.k === "cart" && !g._cartDrawn && rel < CART_AHEAD && g.mode !== "menu") { g._cartDrawn = true; _misDrawCart(g); }
-}
 var _misDrawZombie = Q.prototype.drawZombie;
 Q.prototype.drawZombie = function (e, rel) {
-  _misCartDue(this, rel);
   _misDrawZombie.call(this, e, rel);
   if (e.toCart && e.state === "alive") { var p = this.project(e.x, rel); this.outlineText("🎃", p.x, p.y - 88 * p.s, Math.max(12, 22 * p.s), "#ffffff"); }
 };
 var _misDrawSquad = Q.prototype.drawSquad;
-Q.prototype.drawSquad = function () { _misCartDue(this, 0); return _misDrawSquad.call(this); };
+Q.prototype.drawSquad = function () {
+  _misDrawSquad.call(this);
+  var m = this.mis;
+  if (!m || m.k !== "cart" || this.mode === "menu") return;
+  var list = m.runners.slice().sort(function (a, b) { return b.d - a.d; });
+  for (var i = 0; i < list.length; i++) this.drawZombie(list[i].z, list[i].d);
+  _misDrawCart(this);
+};
+/* 護送時鏡頭往後拉，讓隊伍在前、南瓜車在後都看得到 */
+function _misCam() { return x && x.mis && x.mis.k === "cart" && x.mode !== "menu" ? CART_BACK : 0; }
+var _misProject = Q.prototype.project;
+Q.prototype.project = function (px, pz) { return _misProject.call(this, px, pz + (this.mis && this.mis.k === "cart" && this.mode !== "menu" ? CART_BACK : 0)); };
+var _misProjInto = _v10ProjectInto;
+_v10ProjectInto = function (out, px, pz) { return _misProjInto(out, px, pz + _misCam()); };
 var _misDraw = Q.prototype.draw;
 Q.prototype.draw = function () {
-  this._cartDrawn = false;
-  var m = this.mis, c = this.ctx, i;
+    var m = this.mis, c = this.ctx, i;
   _misDraw.call(this);
   if (!m || this.mode === "menu" || m.k !== "gate") return;
   for (i = 0; i < m.towers.length; i++) {
@@ -6721,6 +6825,22 @@ Q.prototype.draw = function () {
     c.fillStyle = Math.sin(this.time * 18) > 0 ? "rgba(232,58,47,0.55)" : "rgba(232,58,47,0.3)"; c.fill();
     var q = this.project(t.tele.x, 4);
     this.outlineText("💣", q.x, q.y - t.tele.t * 150 - 30, 28, "#ffffff");
+  }
+  if (m.beam) {
+    for (i = 0; i < m.beam.lanes.length; i++) {
+      var lx = WEAK_X[m.beam.lanes[i]];
+      c.beginPath(); _v10RoadQuad(c, lx - 0.27, lx + 0.27, -3, GATE_REL);
+      c.fillStyle = m.beam.fired ? "rgba(255,240,120,0.85)" : Math.sin(this.time * 18) > 0 ? "rgba(232,58,47,0.5)" : "rgba(232,58,47,0.28)"; c.fill();
+    }
+  }
+  for (i = 0; i < m.rocks.length; i++) {
+    var rk = m.rocks[i];
+    if (rk.rel < -3) continue;
+    var rp = this.project(rk.x, rk.rel), rr = 36 * rp.s;
+    c.beginPath(); _v10RoadQuad(c, rk.x - 0.2, rk.x + 0.2, 0, Math.max(0.5, rk.rel)); c.fillStyle = "rgba(232,58,47,0.22)"; c.fill();
+    c.save(); c.translate(rp.x, rp.y - rr); c.rotate(-rk.rel * 0.6); c.lineWidth = 3; c.strokeStyle = "#1d2b4f";
+    _misOval(c, 0, 0, rr, rr * 0.92, "#8d8577"); _misOval(c, -rr * 0.3, -rr * 0.2, rr * 0.22, rr * 0.18, "#a9a294"); _misOval(c, rr * 0.35, rr * 0.3, rr * 0.16, rr * 0.14, "#a9a294");
+    c.restore();
   }
   for (i = 0; i < m.flung.length; i++) {
     var f = m.flung[i], a = this.project(f.from, 0), b = this.project(f.to, this.boss ? this.boss.z - this.playerZ : GATE_REL);
@@ -6737,9 +6857,10 @@ pt = function () {
   _misPt();
   if (!x || !x.mis || !g) return;
   var m = x.mis, title = document.getElementById("hud-title");
-  var pct = m.k === "cart" ? (m.dist / CART_LEN) * 100 : !m.up ? (x.playerZ / GATE_MARCH) * 30 : 30 + 70 * (1 - (x.boss && x.boss.state !== "dying" ? m.frac : 0));
+  var dead = !x.boss || x.boss.state === "dying";
+  var pct = m.k === "cart" ? (m.dist / CART_LEN) * 100 : ((m.stage + (m.up ? (dead ? 1 : 1 - m.frac) : 0)) / STAGES) * 100;
   pct = u(pct, 0, 100);
-  if (title) title.textContent = MIS[m.k].icon + " " + MIS[m.k].name + "・" + (m.k === "cart" ? "車 " + Math.ceil(m.hp) + "/" + m.max : m.up ? "攻城 " + Math.round((1 - m.frac) * 100) + "%" : "行軍中");
+  if (title) title.textContent = MIS[m.k].icon + " " + MIS[m.k].name + "・" + (m.k === "cart" ? "車 " + Math.ceil(m.hp) + "/" + m.max : "第 " + (m.stage + 1) + "/" + STAGES + " 道" + (m.up ? "" : "・行軍"));
   var fill = document.getElementById("hud-progress-fill"), dia = document.getElementById("hud-progress-diamond");
   if (fill) fill.style.width = pct + "%";
   if (dia) dia.style.left = "calc(" + pct + "% - 8px)";
@@ -6824,7 +6945,7 @@ function _misStamp() {
     var m = x.mis;
     c.mis = !m ? null : m.k === "cart"
       ? { k: m.k, dist: m.dist, hp: m.hp, candy: m.candy }
-      : { k: m.k, up: m.up, frac: m.frac, phase: m.phase, towers: m.towers.map(function (t) { return t.dead ? 0 : t.hp / t.maxHp; }) };
+      : { k: m.k, up: m.up, stage: m.stage, frac: m.frac };
     localStorage.setItem(CKPT_KEY, JSON.stringify(c));
   } catch (e) {}
 }
@@ -6845,10 +6966,9 @@ _resumeCheckpoint = function (ck) {
   _v9Queue.obstacles = _v9Queue.obstacles.filter(function (o) { return o.z > pz + 4; });
   x.obstacles = x.obstacles.filter(function (o) { return o.z > pz + 4; });
   if (s.k === "cart") { m.dist = s.dist; m.hp = s.hp; m.candy = s.candy; m.x = _misCartX(s.dist); }
-  else if (s.up) {
-    _misRaiseGate(x);
-    x.boss.hp = x.boss.maxHp * s.frac; m.frac = s.frac; m.phase = s.phase;
-    m.towers.forEach(function (t, i) { if (!s.towers[i]) t.dead = true; else t.hp = t.maxHp * s.towers[i]; });
+  else {
+    m.stage = s.stage || 0; m.nextAt = m.stage ? pz + 20 : 0;
+    if (s.up) { _misRaiseGate(x); x.boss.hp = x.boss.maxHp * s.frac; m.frac = s.frac; }
   }
   x.pushHud();
 };
@@ -7147,6 +7267,26 @@ Q.prototype.draw = function () {
     this.outlineText(FXNAME[id] + " " + Math.ceil(f[id]) + "s", this.W / 2, y, 16, "#ffe45e");
     y += 22;
   }
+};
+
+/* ===== 強化卡降頻：兩張之間至少隔 50 秒 ===== */
+var CARD_GAP = 50;
+function _cardReady() { return x.time - (x._lastCard == null ? -99 : x._lastCard) >= CARD_GAP; }
+var _gapPick = _v5CardPick;
+_v5CardPick = function () {
+  if (!_cardReady()) {
+    _gtCoins(x, 80);
+    x.addFloat(x.W / 2, x.H * 0.44, "🪙 金幣 +80", "#ffc61a", 24);
+    return false;
+  }
+  var ok = _gapPick();
+  if (ok) x._lastCard = x.time;
+  return ok;
+};
+var _gapStart = Q.prototype.start;
+Q.prototype.start = function (level) {
+  _gapStart.call(this, level);
+  this._lastCard = this.time - CARD_GAP + 20;
 };
 
 })();
