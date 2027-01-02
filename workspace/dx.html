@@ -381,6 +381,8 @@ body{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px
 .bm-textparts{grid-area:text;background:var(--surf);border:var(--lw) solid var(--line);border-radius:18px;
   box-shadow:6px 6px 0 var(--pop);padding:16px;}
 .bm-textparts-title{font-size:15px;font-weight:900;letter-spacing:.08em;color:var(--sub);margin-bottom:12px;}
+.card.bm-add::before,.card.bm-add::after{content:none;}
+.card.bm-add{border-style:dashed;background:var(--surf2);color:var(--text);font:inherit;font-weight:900;min-height:96px;justify-content:center;align-items:center;cursor:pointer;}
 .bm-partbtns{display:flex;flex-wrap:wrap;gap:8px;}
 .bm-partbtn{min-height:42px;padding:6px 13px;border:2px solid var(--line);border-radius:10px;background:var(--surf2);
   color:var(--text);font-size:15px;font-weight:900;cursor:pointer;box-shadow:2px 2px 0 var(--pop);
@@ -973,6 +975,7 @@ function setEditMode(on) {
   editMode = on;
   $("#editToggleBtn").textContent = on ? "🔒 結束編輯" : "🔓 解鎖編輯";
   render();
+  if (on && afterUnlock) { const fn = afterUnlock; afterUnlock = null; fn(); }
 }
 function toggleEdit() {
   if (editMode) return setEditMode(false);
@@ -991,7 +994,7 @@ function tryUnlock() {
     closeModal(); settingsPanel.classList.remove("show"); setEditMode(true);
   } else { $("#pwMsg").textContent = "❌ 密碼不對，再試一次。"; $("#pwIn").value = ""; $("#pwIn").focus(); }
 }
-$("#editToggleBtn").onclick = e => { e.stopPropagation(); toggleEdit(); };
+$("#editToggleBtn").onclick = e => { e.stopPropagation(); afterUnlock = null; toggleEdit(); };
 
 function barAction(a) {
   if (a === "addsec") openSectionEditor(null);
@@ -1079,14 +1082,34 @@ function openSectionEditor(id) {
   paint();
 }
 
-function openCardEditor(secId, ci) {
-  const sec = sections.find(s => s.id === secId);
+let afterUnlock = null;
+function addCardFromBody() {
+  const part = bodyPart;
+  const open = () => {
+    if (!sections.length) return showAlert("請先新增一個分類");
+    const hit = bodyResults()[0];
+    openCardEditor((hit ? hit.sec : sections[0]).id, null, part);
+  };
+  if (editMode) return open();
+  afterUnlock = open; toggleEdit();
+}
+function partOptions(cur) {
+  const ids = [...CENTER_PARTS.map(p => p.id), ...SIDE_PARTS.flatMap(p => [p.base + "R", p.base + "L"])];
+  return `<option value="">自動（依名稱判斷）</option>` +
+    ids.map(id => `<option value="${id}"${id === cur ? " selected" : ""}>${esc(partLabel(id))}</option>`).join("");
+}
+
+function openCardEditor(secId, ci, fromPart) {
+  let sec = sections.find(s => s.id === secId);
   const isNew = ci === null;
   const orig = isNew ? { c: "", n: "" } : clone(sec.cards[ci]);
   let multi = !!orig.rows;
+  let part = fromPart || orig.p || "";
   let rows = multi ? clone(orig.rows) : [{ l: "主", c: "", n: "" }, { l: "次", c: "", n: "" }];
 
   const body = () => `
+    ${fromPart ? `<div class="fld"><label>放在哪個分類</label><select class="inp" id="ceSec">${sections.map(s => `<option value="${esc(s.id)}"${s.id === sec.id ? " selected" : ""}>${esc(s.title)}</option>`).join("")}</select></div>` : ""}
+    <div class="fld"><label>人體圖部位</label><select class="inp" id="cePart">${partOptions(part)}</select></div>
     <div class="fld"><label>卡片類型</label><div class="seg" id="ceType">
       <button type="button" class="mini ${multi ? "" : "on"}" data-m="0">單一代碼</button>
       <button type="button" class="mini ${multi ? "on" : ""}" data-m="1">多代碼組合（主／次）</button></div></div>
@@ -1108,6 +1131,8 @@ function openCardEditor(secId, ci) {
   };
   const paint = () => {
     $("#mpBody").innerHTML = body();
+    $("#cePart").onchange = e => part = e.target.value;
+    if (fromPart) $("#ceSec").onchange = e => sec = sections.find(s => s.id === e.target.value);
     document.querySelectorAll("#ceType .mini").forEach(b => b.onclick = () => { if (multi) { orig.t = $("#ceT")?.value; syncRows(); } multi = b.dataset.m === "1"; paint(); });
     $("#ceAddRow")?.addEventListener("click", () => { syncRows(); rows.push({ l: "次", c: "", n: "" }); paint(); });
     document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { syncRows(); rows.splice(+b.dataset.del, 1); paint(); });
@@ -1126,6 +1151,8 @@ function openCardEditor(secId, ci) {
       if (!c) return $("#ceC").focus();
       card = { c, n }; if (s) card.s = s;
     }
+    if (part) card.p = part;
+    sec = sections.find(s => s.id === sec.id) || sec;   // 開窗期間雲端若更新，寫進最新資料
     if (isNew) sec.cards.push(card); else sec.cards[ci] = card;
     closeModal(); persist();
   };
@@ -1134,7 +1161,7 @@ function openCardEditor(secId, ci) {
     [sec.cards[ci], sec.cards[j]] = [sec.cards[j], sec.cards[ci]]; closeModal(); persist();
   };
 
-  openModal(isNew ? `＋ 新增小卡（${sec.title}）` : "✏️ 編輯小卡", "", [
+  openModal(fromPart ? `＋ 新增小卡（${partLabel(fromPart)}）` : isNew ? `＋ 新增小卡（${sec.title}）` : "✏️ 編輯小卡", "", [
     ...(!isNew ? [
       { t: "🗑 刪除", danger: true, fn: () => { askConfirm("刪除這張小卡？").then(ok => { if (ok) { sec.cards.splice(ci, 1); closeModal(); persist(); } }); } },
       { t: "◀ 前移", fn: () => shift(-1) }, { t: "後移 ▶", fn: () => shift(1) }] : []),
@@ -1285,7 +1312,7 @@ function bodyDetails(back){
 }
 
 const CENTER_PARTS = [
-  { id: "headneck", label: "頭頸", keys: ["頭", "頸", "喉", "鼻", "咽", "扁桃", "牙", "耳"],
+  { id: "headneck", label: "頭頸", keys: ["頭", "頸", "喉", "鼻", "咽", "扁桃", "牙", "耳", "口腔", "口角", "唇", "舌", "齒", "齦", "顎", "頜", "頰", "臉", "顏面", "面部", "眼", "瞼", "結膜", "腮", "聲帶"],
     shape: bz(BODY.head) + bz(BODY.neck) },
   { id: "chest", label: "胸部", backLabel: "背部／胸椎",
     keys: ["胸", "肋", "心搏", "心悸", "呼吸", "咳嗽", "氣管", "打嗝"],
@@ -1375,11 +1402,14 @@ function bodyResults() {
     (sec.cards || []).forEach(card => {
       const name = card.rows ? (card.t || "") : (card.n || "");
       const text = card.rows ? [card.t, ...card.rows.map(r => r.n)].filter(Boolean).join(" ") : name;
-      if (info.exclude && info.exclude.some(k => text.includes(k))) return;
-      if (!info.keys.some(k => text.includes(k))) return;
-      if (info.side) {
-        const cs = cardSideOf(text);
-        if (cs && cs !== "B" && cs !== info.side) return;
+      if (card.p) { if (card.p !== bodyPart) return; }
+      else {
+        if (info.exclude && info.exclude.some(k => text.includes(k))) return;
+        if (!info.keys.some(k => text.includes(k))) return;
+        if (info.side) {
+          const cs = cardSideOf(text);
+          if (cs && cs !== "B" && cs !== info.side) return;
+        }
       }
       const key = card.rows ? "m:" + card.t : cleanCode(card.c);
       const types = cardTypes(sec, card);
@@ -1479,6 +1509,10 @@ function renderBody() {
 
   const wrap = $("#bodyCards");
   wrap.innerHTML = "";
+  const addCard = document.createElement("button");
+  addCard.type = "button"; addCard.className = "card bm-add";
+  addCard.textContent = `＋ 新增小卡到「${label}」`;
+  addCard.onclick = addCardFromBody;
   if (!list.length) {
     const d = document.createElement("div");
     d.className = "bm-empty";
@@ -1497,9 +1531,11 @@ function renderBody() {
     d.appendChild(document.createElement("br"));
     d.appendChild(b);
     wrap.appendChild(d);
+    wrap.appendChild(addCard);
     return;
   }
   list.forEach(e => wrap.appendChild(makeResultCard(e)));
+  wrap.appendChild(addCard);
 }
 
 function makeResultCard(e) {
